@@ -1,11 +1,12 @@
 # AETHER X backend
 
-Two Python packages on top of the C++ engine in `cpp/`:
+Python packages on top of the C++ engine in `cpp/`:
 
 | Package | Purpose | Dependencies |
 |---|---|---|
 | `aether_bench` | Runs the compiled C++ tools as subprocesses and validates their JSON | standard library only |
 | `aether_api` | FastAPI HTTP service (`/api/v1/...`) built on `aether_bench`, plus the PostgreSQL connection layer | `requirements.txt` |
+| `aether_telemetry` | Live CPU and memory readings for this machine (no API or database code) | `psutil` |
 
 ## Setup (from the repository root)
 
@@ -245,6 +246,10 @@ The integration tests are skipped when the engine is not built; set
 the real-engine HTTP test commit to the test database described below and
 delete its rows first; they never touch `aether_x_dev`.
 
+`tests/test_telemetry.py` uses a fake psutil (synthetic readings) for failure
+cases and reads this machine for real, cross-checking memory and CPU count
+against the C++ collector.
+
 The database unit tests need no server. `tests/test_database_integration.py`
 runs read-only checks against the real local PostgreSQL and is skipped when it
 is unreachable; `AETHER_REQUIRE_DATABASE=1` makes that a failure.
@@ -254,6 +259,40 @@ migrations against a separate database (`AETHER_TEST_DB_NAME`, default
 `aether_x_test`; the name must end in `_test` because the tests rebuild its
 schema). It needs that database to exist with the same grants as
 `aether_x_dev` and a matching `~/.pgpass` line.
+
+## Hardware telemetry (`aether_telemetry`)
+
+`collect()` returns one `TelemetrySnapshot` of this machine, read through psutil:
+
+| Metric | Unit | Notes |
+|---|---|---|
+| `cpu_utilization` | percent | all logical CPUs, measured over `cpu_sample_s` (default 0.5 s, allowed 0.1–5 s) |
+| `cpu_logical_count` | count | |
+| `memory_total` / `memory_available` | bytes | one reading, so they describe the same instant |
+| `memory_utilization` | percent | (total − available) / total, i.e. memory that cannot be reclaimed without swapping |
+| `uptime` | seconds | wall-clock time since boot, including sleep |
+
+Each snapshot also carries `schema` (`aether.telemetry.v1`), `collected_at`
+(UTC) and `device_id`.
+
+* **Real readings only.** A metric that is unsupported, fails, or reads outside
+  its possible range (e.g. utilization above 100 %) is returned as
+  `{"value": null, "available": false, "error": "..."}`. It is never guessed or
+  clamped, and one failing metric does not affect the others.
+* **CPU sampling blocks** for the window: utilization is a rate between two
+  readings of the CPU time counters, and psutil's non-blocking call returns a
+  meaningless `0.0` the first time.
+* **Device id:** an HMAC-SHA256 pseudonym of the hardware identifier
+  (`IOPlatformUUID` on macOS, `/etc/machine-id` on Linux). It is stable for a
+  machine, but the raw identifier is never returned, stored or logged. It is
+  `null` with `device_id_error` set if no source is available.
+
+```bash
+cd backend
+.venv/bin/python -m aether_telemetry                   # readable table
+.venv/bin/python -m aether_telemetry --json            # full snapshot
+.venv/bin/python -m aether_telemetry --cpu-sample 1.0  # longer CPU window
+```
 
 ## Command-line profiler (no API)
 
