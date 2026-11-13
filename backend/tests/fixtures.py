@@ -1,4 +1,4 @@
-"""TEST FIXTURES ONLY: synthetic reports and fake executables.
+"""TEST FIXTURES ONLY: synthetic reports, telemetry snapshots and fake executables.
 
 Nothing here is a benchmark measurement. Synthetic reports use the
 TEST_FIXTURE_ prefix in names and placeholder sample values (1.0, 2.0, ...)
@@ -14,10 +14,16 @@ import stat
 import statistics
 import sys
 import textwrap
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from aether_telemetry import SCHEMA_ID as TELEMETRY_SCHEMA_ID
+from aether_telemetry import Metric, TelemetrySnapshot
+
 FIXTURE_LABEL = "TEST_FIXTURE"
+GIB = 1024 ** 3
+FIXTURE_DEVICE_ID = "0" * 32  # a valid-format pseudonym that no real machine derives
 
 
 def synthetic_record(experiment_id: str, samples: list[float]) -> dict[str, Any]:
@@ -120,3 +126,17 @@ def write_fake_profiler(build_dir: Path, body: str) -> Path:
     )
     script.chmod(script.stat().st_mode | stat.S_IXUSR)
     return script
+
+
+def synthetic_snapshot(**overrides: Any) -> TelemetrySnapshot:
+    """A telemetry snapshot with placeholder values (not measurements), in the
+    collector's own types."""
+    values: dict[str, Any] = dict(
+        schema=TELEMETRY_SCHEMA_ID,
+        collected_at=datetime(2000, 1, 1, 0, 0, 0, 500000, tzinfo=timezone.utc),
+        device_id=FIXTURE_DEVICE_ID, device_id_error=None, cpu_sample_s=0.5,
+        cpu_utilization=Metric(12.5, "percent"), cpu_logical_count=Metric(8, "count"),
+        memory_total=Metric(16 * GIB, "bytes"), memory_available=Metric(4 * GIB, "bytes"),
+        memory_utilization=Metric(75.0, "percent"), uptime=Metric(3600.25, "seconds"))
+    values.update(overrides)
+    return TelemetrySnapshot(**values)

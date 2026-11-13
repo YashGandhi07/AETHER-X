@@ -250,6 +250,56 @@ class TelemetryResponse(_Response):
     uptime: SecondsMetric = Field(description="wall-clock time since boot, including sleep")
 
 
+class TelemetrySampleModel(TelemetryResponse):
+    """A saved reading: the same shape as GET /telemetry/current, plus storage details."""
+
+    id: int
+    recorded_at_utc: str = Field(description="when the reading was saved (ISO 8601 UTC)")
+
+
+MAX_TELEMETRY_RECORD_COUNT = 10
+MAX_TELEMETRY_RECORD_INTERVAL_S = 10.0
+# Upper bound on how long one recording request may block (CPU windows + pauses).
+MAX_TELEMETRY_RECORD_DURATION_S = 60.0
+
+
+class TelemetryRecordRequest(BaseModel):
+    """How many fresh readings to take and save, and the pause between them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    count: int = Field(default=1, ge=1, le=MAX_TELEMETRY_RECORD_COUNT)
+    interval_s: float = Field(default=1.0, ge=0, le=MAX_TELEMETRY_RECORD_INTERVAL_S, allow_inf_nan=False,
+                              description="pause between readings, after each CPU sampling window")
+
+    @model_validator(mode="after")
+    def _check_duration(self) -> TelemetryRecordRequest:
+        # Assumes the default 0.5 s CPU window per reading.
+        if self.count * 0.5 + (self.count - 1) * self.interval_s > MAX_TELEMETRY_RECORD_DURATION_S:
+            raise ValueError(f"count and interval_s together would take longer than "
+                             f"{MAX_TELEMETRY_RECORD_DURATION_S:g} s")
+        return self
+
+
+class TelemetryRecordResponse(_Response):
+    items: list[TelemetrySampleModel] = Field(description="the saved readings, oldest first")
+
+
+MAX_TELEMETRY_HISTORY_PAGE_SIZE = 500
+MAX_TELEMETRY_HISTORY_OFFSET = 1_000_000
+DEVICE_ID_PATTERN = r"^[0-9a-f]{32}$"
+
+
+class TelemetryHistoryResponse(_Response):
+    items: list[TelemetrySampleModel] = Field(description="newest reading first")
+    total: int = Field(description="readings matching the filters, across all pages")
+    limit: int
+    offset: int
+    device_id: Optional[str]
+    since_utc: Optional[str] = Field(description="inclusive lower bound on collected_at")
+    until_utc: Optional[str] = Field(description="exclusive upper bound on collected_at")
+
+
 class ErrorBody(_Response):
     code: str = Field(examples=["engine_unavailable"])
     message: str

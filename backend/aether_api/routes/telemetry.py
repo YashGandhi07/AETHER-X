@@ -1,33 +1,106 @@
-"""GET /api/v1/telemetry/current: a live CPU and memory reading (localhost only)."""
+"""Telemetry routes (localhost only):
+
+    GET  /api/v1/telemetry/current   live reading; never writes to the database
+    POST /api/v1/telemetry/samples   take a bounded number of readings and save them
+    GET  /api/v1/telemetry/history   saved readings, filtered and paginated
+"""
 
 from __future__ import annotations
 
-from typing import Annotated
+from datetime import datetime
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
+from pydantic import AwareDatetime
 
-from ..models import ErrorResponse, TelemetryResponse
-from ..telemetry import TelemetryService
+from ..models import (
+    DEVICE_ID_PATTERN,
+    MAX_TELEMETRY_HISTORY_OFFSET,
+    MAX_TELEMETRY_HISTORY_PAGE_SIZE,
+    ErrorResponse,
+    TelemetryHistoryResponse,
+    TelemetryRecordRequest,
+    TelemetryRecordResponse,
+    TelemetryResponse,
+)
+from ..telemetry import TelemetryService, format_utc
+from ..telemetry_store import TelemetryStore, to_sample_model
 from .access import require_local_access
 
-router = APIRouter(prefix="/telemetry", tags=["telemetry"])
+router = APIRouter(prefix="/telemetry", tags=["telemetry"],
+                   dependencies=[Depends(require_local_access)])
 
 
 def get_telemetry_service(request: Request) -> TelemetryService:
     return request.app.state.telemetry_service  # type: ignore[no-any-return]
 
 
-# A sync handler: FastAPI runs it in a worker thread, so the CPU sampling
-# window blocks that thread, never the event loop.
+def get_telemetry_store(request: Request) -> TelemetryStore:
+    return request.app.state.telemetry_store  # type: ignore[no-any-return]
+
+
+# Sync handlers: FastAPI runs them in worker threads, so CPU sampling windows
+# and database calls block a thread, never the event loop.
 @router.get(
     "/current",
     response_model=TelemetryResponse,
     summary="Live CPU and memory readings of this machine (localhost only)",
     description="Blocks for the CPU sampling window (0.5 s). Metrics that cannot be read "
-                "are returned with value null, available false and an error reason.",
-    dependencies=[Depends(require_local_access)],
+                "are returned with value null, available false and an error reason. "
+                "Nothing is saved.",
     responses={403: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
 )
 def current_telemetry(
         service: Annotated[TelemetryService, Depends(get_telemetry_service)]) -> TelemetryResponse:
     return service.current()
+
+
+@router.post(
+    "/samples",
+    status_code=201,
+    response_model=TelemetryRecordResponse,
+    summary="Take fresh readings and save them (localhost only)",
+    description="Takes `count` readings with `interval_s` between them, then saves them "
+                "together in one transaction. One recording runs at a time.",
+    responses={403: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
+               429: {"model": ErrorResponse}, 500: {"model": ErrorResponse},
+               503: {"model": ErrorResponse}},
+)
+def record_telemetry(body: TelemetryRecordRequest,
+                     service: Annotated[TelemetryService, Depends(get_telemetry_service)],
+                     store: Annotated[TelemetryStore, Depends(get_telemetry_store)],
+                     ) -> TelemetryRecordResponse:
+    snapshots = service.record(body.count, body.interval_s)
+    return TelemetryRecordResponse(items=[to_sample_model(row) for row in store.save(snapshots)])
+
+
+@router.get(
+    "/history",
+    response_model=TelemetryHistoryResponse,
+    summary="Saved readings, newest first (localhost only)",
+    responses={403: {"model": ErrorResponse}, 422: {"model": ErrorResponse},
+               500: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
+)
+def telemetry_history(
+        store: Annotated[TelemetryStore, Depends(get_telemetry_store)],
+        device_id: Annotated[Optional[str], Query(pattern=DEVICE_ID_PATTERN)] = None,
+        since: Annotated[Optional[AwareDatetime], Query(
+            description="inclusive; ISO 8601 with a time zone")] = None,
+        until: Annotated[Optional[AwareDatetime], Query(
+            description="exclusive; ISO 8601 with a time zone")] = None,
+        limit: Annotated[int, Query(ge=1, le=MAX_TELEMETRY_HISTORY_PAGE_SIZE)] = 100,
+        offset: Annotated[int, Query(ge=0, le=MAX_TELEMETRY_HISTORY_OFFSET)] = 0,
+) -> TelemetryHistoryResponse:
+    if since is not None and until is not None and since >= until:
+        raise RequestValidationError([{"loc": ("query", "until"), "msg": "until must be after since",
+                                       "type": "value_error"}])
+    page = store.history(device_id=device_id, since=since, until=until, limit=limit, offset=offset)
+    return TelemetryHistoryResponse(
+        items=[to_sample_model(row) for row in page.rows], total=page.total, limit=limit,
+        offset=offset, device_id=device_id, since_utc=_utc_or_none(since),
+        until_utc=_utc_or_none(until))
+
+
+def _utc_or_none(value: Optional[datetime]) -> Optional[str]:
+    return None if value is None else format_utc(value)

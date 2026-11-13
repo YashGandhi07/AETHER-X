@@ -29,6 +29,7 @@ from .persistence import BenchmarkStore
 from .routes import api_v1
 from .system_info import SystemInfoProvider
 from .telemetry import TelemetryService
+from .telemetry_store import TelemetryStore
 
 access_log = logging.getLogger("aether.api.access")
 
@@ -42,7 +43,8 @@ def create_app(settings: Optional[Settings] = None,
                benchmark_service: Optional[BenchmarkService] = None,
                database: Optional[Database] = None,
                benchmark_store: Optional[BenchmarkStore] = None,
-               telemetry_service: Optional[TelemetryService] = None) -> FastAPI:
+               telemetry_service: Optional[TelemetryService] = None,
+               telemetry_store: Optional[TelemetryStore] = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     configure_logging(settings.log_level)
     # Lazy: no connection is opened until a caller needs one.
@@ -63,6 +65,7 @@ def create_app(settings: Optional[Settings] = None,
     app.state.database = database
     app.state.benchmark_store = store
     app.state.telemetry_service = telemetry_service or TelemetryService()
+    app.state.telemetry_store = telemetry_store or TelemetryStore(database)
 
     # Read-only API without authentication yet: no credentials, GET only,
     # explicitly listed origins (validated in Settings; '*' is rejected).

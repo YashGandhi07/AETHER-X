@@ -47,7 +47,8 @@ from .db_support import (
     unavailable_reason,
 )
 
-EXPECTED_TABLES = {"alembic_version", "environments", "benchmark_runs", "experiments", "timing_samples"}
+EXPECTED_TABLES = {"alembic_version", "environments", "benchmark_runs", "experiments", "timing_samples",
+                   "telemetry_samples"}
 T0 = datetime(2000, 1, 1, tzinfo=timezone.utc)  # obviously synthetic timestamps
 
 
@@ -143,12 +144,14 @@ def complete_run(session: Session, samples: list[float] = [1.0, 2.0, 3.0]) -> Be
 def test_migration_creates_tables_indexes_and_triggers(connection: Connection) -> None:
     inspector = inspect(connection)
     assert set(inspector.get_table_names()) == EXPECTED_TABLES
-    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0001"
+    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002"
 
     indexes = {ix["name"] for table in EXPECTED_TABLES for ix in inspector.get_indexes(table)}
     assert {"ix_benchmark_runs_status_started_at", "ix_benchmark_runs_environment_id",
             "ix_experiments_run_id",
-            "ix_experiments_workload_input_size_thread_count_measured_at"} <= indexes
+            "ix_experiments_workload_input_size_thread_count_measured_at",
+            "ix_telemetry_samples_collected_at",
+            "uq_telemetry_samples_device_id_collected_at"} <= indexes
 
     foreign_keys = {
         (table, tuple(fk["constrained_columns"]), fk["referred_table"], fk["options"].get("ondelete"))

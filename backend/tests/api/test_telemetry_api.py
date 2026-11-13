@@ -20,24 +20,12 @@ from aether_api.config import Settings
 from aether_api.main import create_app
 from aether_api.system_info import SystemInfoProvider
 from aether_api.telemetry import TelemetryService
-from aether_telemetry import SCHEMA_ID, Metric, TelemetrySnapshot
+from aether_telemetry import Metric, TelemetrySnapshot
 
+from ..fixtures import GIB, synthetic_snapshot
 from .conftest import CountingFetch
 
 URL = "/api/v1/telemetry/current"
-GIB = 1024 ** 3
-
-
-def synthetic_snapshot(**overrides: Any) -> TelemetrySnapshot:
-    """TEST FIXTURE: placeholder values in the collector's own types."""
-    values: dict[str, Any] = dict(
-        schema=SCHEMA_ID, collected_at=datetime(2000, 1, 1, 0, 0, 0, 500000, tzinfo=timezone.utc),
-        device_id="0" * 32, device_id_error=None, cpu_sample_s=0.5,
-        cpu_utilization=Metric(12.5, "percent"), cpu_logical_count=Metric(8, "count"),
-        memory_total=Metric(16 * GIB, "bytes"), memory_available=Metric(4 * GIB, "bytes"),
-        memory_utilization=Metric(75.0, "percent"), uptime=Metric(3600.25, "seconds"))
-    values.update(overrides)
-    return TelemetrySnapshot(**values)
 
 
 class FakeCollector:

@@ -38,7 +38,9 @@ Interactive API docs: http://127.0.0.1:8000/docs (OpenAPI schema at `/openapi.js
 |---|---|
 | `GET /api/v1/health` | `status` (`ok`, or `degraded` if the C++ engine is not built), `service`, `version`, `engine_available`. Never runs the engine. |
 | `GET /api/v1/system` | Host hardware and engine build metadata from the C++ collector (`aether_system_info`, no benchmarks). Collected once per process and cached. `null` means the platform could not report a value. |
-| `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. |
+| `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. Never writes to the database. |
+| `POST /api/v1/telemetry/samples` | **Localhost only.** Body `{"count": 1–10, "interval_s": 0–10}` (at most 60 s in total). Takes that many fresh readings, `interval_s` apart, and saves them in one transaction; returns them with their `id` and `recorded_at_utc` (`201`). One recording at a time (`429 telemetry_busy`). |
+| `GET /api/v1/telemetry/history` | **Localhost only.** Saved readings, newest first, in the same shape as `/current`. Filters: `device_id` (32 hex), `since` (inclusive) and `until` (exclusive), ISO 8601 with a time zone. `limit` 1–500 (default 100), `offset` 0–1,000,000. |
 
 ### `POST /api/v1/benchmarks/run` (local development only)
 
@@ -131,6 +133,8 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
 | `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
+| `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
+| `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
 | `database_unavailable` | 503 | PostgreSQL unreachable, pool exhausted or statement timeout |
 | `database_error` | 500 | the database rejected the data (e.g. a constraint); nothing was saved |
 | `internal_error` | 500 | anything unexpected (details are logged server-side only) |
@@ -295,6 +299,26 @@ cd backend
 .venv/bin/python -m aether_telemetry --json            # full snapshot
 .venv/bin/python -m aether_telemetry --cpu-sample 1.0  # longer CPU window
 ```
+
+### Saved telemetry (`telemetry_samples`, migration `0002`)
+
+One row per saved reading: `device_id`, `collected_at` (UTC, microseconds),
+`recorded_at`, `cpu_sample_s` and one column per measurement with its unit in
+the name (`cpu_utilization_percent`, `cpu_logical_count`, `memory_total_bytes`,
+`memory_available_bytes`, `memory_utilization_percent`, `uptime_s`).
+
+* **Unavailable is not zero.** An unavailable measurement is `NULL` with its
+  reason in `unavailable_reasons` (`{"uptime": "..."}`); a CHECK requires a
+  reason for every `NULL` and forbids one for a value, so a measured `0.0` stays
+  distinguishable.
+* Other CHECKs enforce ranges (percentages 0–100, NaN/Infinity rejected,
+  available ≤ total memory) and the device id format. `(device_id,
+  collected_at)` is unique and indexed; `collected_at` is indexed on its own.
+* Readings are only saved by an explicit `POST /telemetry/samples`; there is
+  no background sampling. Nothing is deleted automatically: a stored row
+  measured about 150 bytes, plus its two index entries, so 1,000 readings a day
+  is on the order of 100 MB a year. Remove old rows with
+  `DELETE FROM telemetry_samples WHERE collected_at < now() - interval '90 days'`.
 
 ## Command-line profiler (no API)
 

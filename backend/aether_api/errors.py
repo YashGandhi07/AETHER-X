@@ -27,7 +27,8 @@ from aether_bench import (
 )
 
 from .models import ErrorBody, ErrorResponse
-from .telemetry import TelemetryUnavailableError
+from .telemetry import TelemetryBusyError, TelemetryUnavailableError
+from .telemetry_store import DeviceIdUnavailableError
 
 logger = logging.getLogger("aether.api.errors")
 
@@ -129,6 +130,19 @@ async def _telemetry_unavailable(request: Request, exc: Exception) -> JSONRespon
                           "Hardware telemetry could not be collected.")
 
 
+async def _telemetry_busy(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 429, "telemetry_busy",
+                          "Another telemetry recording is running; retry after it finishes.",
+                          headers={"Retry-After": str(_BUSY_RETRY_AFTER_S)})
+
+
+async def _device_id_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("telemetry not saved: device id unavailable", extra={"fields": {
+        "request_id": _request_id(request)}})
+    return error_response(request, 503, "device_id_unavailable",
+                          "This machine has no device id, so readings cannot be saved.")
+
+
 async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     codes = {404: "not_found", 405: "method_not_allowed"}
     message = exc.detail if isinstance(exc.detail, str) else "HTTP error"
@@ -154,6 +168,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(BenchmarkError, _engine_error)  # type: ignore[arg-type]
     app.add_exception_handler(SQLAlchemyError, _database_error)  # type: ignore[arg-type]
     app.add_exception_handler(TelemetryUnavailableError, _telemetry_unavailable)
+    app.add_exception_handler(TelemetryBusyError, _telemetry_busy)
+    app.add_exception_handler(DeviceIdUnavailableError, _device_id_unavailable)
     app.add_exception_handler(StarletteHTTPException, _http_error)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _validation_error)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, _unhandled_error)
