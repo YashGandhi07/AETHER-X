@@ -250,6 +250,18 @@ class TelemetryResponse(_Response):
     uptime: SecondsMetric = Field(description="wall-clock time since boot, including sleep")
 
 
+class FreshnessModel(_Response):
+    age_s: float = Field(description="seconds between collected_at_utc and sending this reading")
+    stale_after_s: float = Field(description="age beyond which a reading counts as stale")
+    stale: bool = Field(description="true if age_s > stale_after_s; the reading is old, not re-measured")
+
+
+class LiveTelemetryResponse(TelemetryResponse):
+    """A live reading with its age when sent."""
+
+    freshness: FreshnessModel
+
+
 class TelemetrySampleModel(TelemetryResponse):
     """A saved reading: the same shape as GET /telemetry/current, plus storage details."""
 

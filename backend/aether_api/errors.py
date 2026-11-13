@@ -28,7 +28,7 @@ from aether_bench import (
 
 from .models import ErrorBody, ErrorResponse
 from .telemetry import TelemetryBusyError, TelemetryUnavailableError
-from .telemetry_store import DeviceIdUnavailableError
+from .telemetry_store import DeviceIdUnavailableError, TelemetryRateLimitError
 
 logger = logging.getLogger("aether.api.errors")
 
@@ -136,6 +136,12 @@ async def _telemetry_busy(request: Request, exc: Exception) -> JSONResponse:
                           headers={"Retry-After": str(_BUSY_RETRY_AFTER_S)})
 
 
+async def _telemetry_rate_limited(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 429, "telemetry_rate_limited",
+                          "Too many telemetry readings saved in the last hour; nothing was saved.",
+                          headers={"Retry-After": "60"})
+
+
 async def _device_id_unavailable(request: Request, exc: Exception) -> JSONResponse:
     logger.error("telemetry not saved: device id unavailable", extra={"fields": {
         "request_id": _request_id(request)}})
@@ -170,6 +176,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(TelemetryUnavailableError, _telemetry_unavailable)
     app.add_exception_handler(TelemetryBusyError, _telemetry_busy)
     app.add_exception_handler(DeviceIdUnavailableError, _device_id_unavailable)
+    app.add_exception_handler(TelemetryRateLimitError, _telemetry_rate_limited)
     app.add_exception_handler(StarletteHTTPException, _http_error)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _validation_error)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, _unhandled_error)

@@ -51,10 +51,13 @@ def create_app(settings: Optional[Settings] = None,
     database = database or Database.from_environment()
     store = benchmark_store or BenchmarkStore(database)
 
+    telemetry = telemetry_service or TelemetryService(stale_after_s=settings.telemetry_stale_after_s)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         yield
-        database.dispose()  # close pooled connections on shutdown
+        telemetry.close()    # interrupt recordings and retries in progress
+        database.dispose()   # close pooled connections
 
     app = FastAPI(title="AETHER X API", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -64,7 +67,7 @@ def create_app(settings: Optional[Settings] = None,
         benchmark_service or BenchmarkService.from_engine(settings.benchmark_timeout_s, store))
     app.state.database = database
     app.state.benchmark_store = store
-    app.state.telemetry_service = telemetry_service or TelemetryService()
+    app.state.telemetry_service = telemetry
     app.state.telemetry_store = telemetry_store or TelemetryStore(database)
 
     # Read-only API without authentication yet: no credentials, GET only,

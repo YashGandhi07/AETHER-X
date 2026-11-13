@@ -19,10 +19,10 @@ from ..models import (
     MAX_TELEMETRY_HISTORY_OFFSET,
     MAX_TELEMETRY_HISTORY_PAGE_SIZE,
     ErrorResponse,
+    LiveTelemetryResponse,
     TelemetryHistoryResponse,
     TelemetryRecordRequest,
     TelemetryRecordResponse,
-    TelemetryResponse,
 )
 from ..telemetry import TelemetryService, format_utc
 from ..telemetry_store import TelemetryStore, to_sample_model
@@ -44,15 +44,15 @@ def get_telemetry_store(request: Request) -> TelemetryStore:
 # and database calls block a thread, never the event loop.
 @router.get(
     "/current",
-    response_model=TelemetryResponse,
+    response_model=LiveTelemetryResponse,
     summary="Live CPU and memory readings of this machine (localhost only)",
     description="Blocks for the CPU sampling window (0.5 s). Metrics that cannot be read "
                 "are returned with value null, available false and an error reason. "
-                "Nothing is saved.",
+                "`freshness` reports the reading's age when sent. Nothing is saved.",
     responses={403: {"model": ErrorResponse}, 503: {"model": ErrorResponse}},
 )
 def current_telemetry(
-        service: Annotated[TelemetryService, Depends(get_telemetry_service)]) -> TelemetryResponse:
+        service: Annotated[TelemetryService, Depends(get_telemetry_service)]) -> LiveTelemetryResponse:
     return service.current()
 
 

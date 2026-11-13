@@ -38,8 +38,8 @@ Interactive API docs: http://127.0.0.1:8000/docs (OpenAPI schema at `/openapi.js
 |---|---|
 | `GET /api/v1/health` | `status` (`ok`, or `degraded` if the C++ engine is not built), `service`, `version`, `engine_available`. Never runs the engine. |
 | `GET /api/v1/system` | Host hardware and engine build metadata from the C++ collector (`aether_system_info`, no benchmarks). Collected once per process and cached. `null` means the platform could not report a value. |
-| `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. Never writes to the database. |
-| `POST /api/v1/telemetry/samples` | **Localhost only.** Body `{"count": 1–10, "interval_s": 0–10}` (at most 60 s in total). Takes that many fresh readings, `interval_s` apart, and saves them in one transaction; returns them with their `id` and `recorded_at_utc` (`201`). One recording at a time (`429 telemetry_busy`). |
+| `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. Includes `freshness` (`age_s`, `stale_after_s`, `stale`). Never writes to the database. |
+| `POST /api/v1/telemetry/samples` | **Localhost only.** Body `{"count": 1–10, "interval_s": 0–10}` (at most 60 s in total). Takes that many fresh readings, `interval_s` apart, and saves them in one transaction; returns them with their `id` and `recorded_at_utc` (`201`). One recording at a time (`429 telemetry_busy`); at most 1,800 saved readings per device per hour (`429 telemetry_rate_limited`). |
 | `GET /api/v1/telemetry/history` | **Localhost only.** Saved readings, newest first, in the same shape as `/current`. Filters: `device_id` (32 hex), `since` (inclusive) and `until` (exclusive), ISO 8601 with a time zone. `limit` 1–500 (default 100), `offset` 0–1,000,000. |
 
 ### `POST /api/v1/benchmarks/run` (local development only)
@@ -135,6 +135,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
 | `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
 | `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
+| `telemetry_rate_limited` | 429 | saving would exceed 1,800 readings per device in the last hour (`Retry-After: 60`); nothing was saved |
 | `database_unavailable` | 503 | PostgreSQL unreachable, pool exhausted or statement timeout |
 | `database_error` | 500 | the database rejected the data (e.g. a constraint); nothing was saved |
 | `internal_error` | 500 | anything unexpected (details are logged server-side only) |
@@ -148,6 +149,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `AETHER_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `AETHER_ENABLE_BENCHMARKS` | `1` | `1`/`0`/`true`/`false`; the endpoint is localhost-only either way |
 | `AETHER_BENCHMARK_TIMEOUT_S` | `60` | must be in (0, 600] |
+| `AETHER_TELEMETRY_INTERVAL_S` | `2` | seconds between streamed telemetry readings, [1, 60]; readings older than twice this are reported as stale |
 
 Invalid values stop the service at startup. CORS allows only `GET`, without
 credentials, because the API has no authentication yet.
@@ -314,11 +316,41 @@ the name (`cpu_utilization_percent`, `cpu_logical_count`, `memory_total_bytes`,
 * Other CHECKs enforce ranges (percentages 0–100, NaN/Infinity rejected,
   available ≤ total memory) and the device id format. `(device_id,
   collected_at)` is unique and indexed; `collected_at` is indexed on its own.
-* Readings are only saved by an explicit `POST /telemetry/samples`; there is
-  no background sampling. Nothing is deleted automatically: a stored row
-  measured about 150 bytes, plus its two index entries, so 1,000 readings a day
-  is on the order of 100 MB a year. Remove old rows with
-  `DELETE FROM telemetry_samples WHERE collected_at < now() - interval '90 days'`.
+### Telemetry reliability
+
+* **One hardware sample at a time.** `/current`, recordings and the stream all
+  go through one lock, so concurrent callers queue for the 0.5 s CPU window
+  instead of running overlapping samplers. A sample costs a few milliseconds of
+  CPU: psutil sleeps during the window and compares counters afterwards.
+* **Failures.** A metric that cannot be read is data (`value: null` with a
+  reason), not an error, and is not retried. A failure of the collector as a
+  whole is retried once after 0.25 s, then returned as `503
+  telemetry_unavailable`; there are no unbounded retries.
+* **Freshness.** Live readings carry `freshness.age_s` (time since
+  `collected_at_utc` when sent) and `stale` (older than `stale_after_s`, twice
+  the telemetry interval). A reading is never re-dated to look current.
+* **Shutdown.** On application shutdown, recording pauses and retry pauses are
+  interrupted; an interrupted recording saves nothing.
+
+### Telemetry retention policy
+
+Readings are only saved by an explicit `POST /telemetry/samples`, never by
+`/current` or the stream, and at most 1,800 per device per hour. A stored row
+measured about 150 bytes plus two index entries, so:
+
+| Saving rate | Rows per day | Approximate size per year |
+|---|---|---|
+| 1 per 2 s (the limit, sustained) | 43,200 | ~4 GB |
+| 1 per minute | 1,440 | ~130 MB |
+| 1,000 per day | 1,000 | ~100 MB |
+
+Recommendation: keep full-resolution readings for **30 days** and anything
+needed longer as aggregates (planned, not implemented). Nothing is deleted
+automatically. To prune by hand:
+
+```sql
+DELETE FROM telemetry_samples WHERE collected_at < now() - interval '30 days';
+```
 
 ## Command-line profiler (no API)
 

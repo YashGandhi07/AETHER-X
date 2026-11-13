@@ -85,7 +85,11 @@ def test_reading_has_values_units_device_and_timestamp(telemetry_client: TestCli
             "utilization": {"value": 75.0, "unit": "percent", "available": True, "error": None},
         },
         "uptime": {"value": 3600.25, "unit": "seconds", "available": True, "error": None},
+        # The fixture reading is from 2000, so it is (correctly) far beyond stale_after_s.
+        "freshness": {"age_s": response.json()["freshness"]["age_s"], "stale_after_s": 4.0,
+                      "stale": True},
     }
+    assert response.json()["freshness"]["age_s"] > 25 * 365 * 24 * 3600
 
 
 def test_openapi_documents_the_typed_schema(telemetry_client: TestClient) -> None:
@@ -93,8 +97,8 @@ def test_openapi_documents_the_typed_schema(telemetry_client: TestClient) -> Non
     operation = spec["paths"][URL]["get"]
     assert set(operation["responses"]) >= {"200", "403", "503"}
     schemas = spec["components"]["schemas"]
-    assert set(schemas["TelemetryResponse"]["required"]) == {
-        "collected_at_utc", "device", "cpu", "memory", "uptime"}
+    assert set(schemas["LiveTelemetryResponse"]["required"]) == {
+        "collected_at_utc", "device", "cpu", "memory", "uptime", "freshness"}
     units = {name: schemas[name]["properties"]["unit"]["const"]
              for name in ("PercentMetric", "CountMetric", "BytesMetric", "SecondsMetric")}
     assert units == {"PercentMetric": "percent", "CountMetric": "count",
@@ -186,7 +190,9 @@ def test_concurrent_requests_share_one_sample(telemetry_client: TestClient,
         thread.join(timeout=10)
 
     assert statuses == [200] * 5 and collector.calls == 1
-    assert all(body == bodies[0] for body in bodies)
+    # Same reading for everyone; only its age at send time may differ.
+    readings = [{k: v for k, v in body.items() if k != "freshness"} for body in bodies]
+    assert all(reading == readings[0] for reading in readings)
     collector.release = None
     telemetry_client.get(URL)
     assert collector.calls == 2  # a later request takes a fresh sample

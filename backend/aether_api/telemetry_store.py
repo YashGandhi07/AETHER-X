@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, text
+from sqlalchemy.orm import Session
 
 from aether_telemetry import SCHEMA_ID, Metric, TelemetrySnapshot
 
@@ -37,6 +38,16 @@ if METRIC_UNITS.keys() != TELEMETRY_METRIC_COLUMNS.keys():
     raise RuntimeError("METRIC_UNITS is out of sync with TELEMETRY_METRIC_COLUMNS")
 
 
+# One saved reading every 2 s per device, sustained. Recording is explicit and
+# bounded per request, but nothing else stops a client from calling it in a
+# loop; this cap keeps the table's growth predictable (see README: retention).
+MAX_SAMPLES_PER_DEVICE_PER_HOUR = 1800
+
+
+class TelemetryRateLimitError(Exception):
+    """Saving would exceed the per-device hourly write limit."""
+
+
 class DeviceIdUnavailableError(Exception):
     """A reading has no device id, so it cannot be attributed and is not saved."""
 
@@ -48,23 +59,42 @@ class TelemetryPage:
 
 
 class TelemetryStore:
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database,
+                 max_samples_per_hour: int = MAX_SAMPLES_PER_DEVICE_PER_HOUR) -> None:
         self._database = database
+        self._max_per_hour = max_samples_per_hour
 
     def save(self, snapshots: Sequence[TelemetrySnapshot]) -> list[TelemetrySample]:
         """Saves all snapshots in one transaction and returns the stored rows.
 
         Raises DeviceIdUnavailableError or ValueError before touching the
-        database if a snapshot cannot be stored faithfully, and SQLAlchemyError
-        if the database is unreachable or rejects a row (nothing is saved).
+        database if a snapshot cannot be stored faithfully,
+        TelemetryRateLimitError if it would exceed the hourly write limit, and
+        SQLAlchemyError if the database is unreachable or rejects a row.
+        Nothing is saved in any of these cases.
         """
         rows = [to_row(snapshot) for snapshot in snapshots]
         with self._database.session() as session:
+            for device_id in {row.device_id for row in rows}:
+                self._check_write_limit(session, device_id,
+                                        sum(row.device_id == device_id for row in rows))
             session.add_all(rows)
             session.flush()  # assigns ids and server defaults (recorded_at) before commit
             for row in rows:
                 session.refresh(row)
         return rows
+
+    def _check_write_limit(self, session: Session, device_id: str, adding: int) -> None:
+        # Counted by recorded_at (the database clock), so a device with a
+        # wrong clock cannot dodge the limit. Uses the device+time index's
+        # first column; a recent-rows count is cheap at these volumes.
+        recent = session.scalar(
+            select(func.count()).select_from(TelemetrySample).where(
+                TelemetrySample.device_id == device_id,
+                TelemetrySample.recorded_at > func.now() - text("interval '1 hour'"))) or 0
+        if recent + adding > self._max_per_hour:
+            raise TelemetryRateLimitError(
+                f"{recent} readings saved in the last hour; limit is {self._max_per_hour}")
 
     def history(self, *, device_id: Optional[str], since: Optional[datetime],
                 until: Optional[datetime], limit: int, offset: int) -> TelemetryPage:

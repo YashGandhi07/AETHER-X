@@ -7,6 +7,9 @@
     AETHER_ENABLE_BENCHMARKS   1/0: allow POST /api/v1/benchmarks/run from
                                localhost (default 1; never reachable remotely)
     AETHER_BENCHMARK_TIMEOUT_S seconds before a benchmark run is killed (default 60)
+    AETHER_TELEMETRY_INTERVAL_S seconds between streamed telemetry readings
+                               (default 2, allowed 1-60); readings older than
+                               twice this are reported as stale
 
 Invalid values fail fast with ConfigurationError instead of starting a
 misconfigured service.
@@ -21,6 +24,8 @@ from dataclasses import dataclass
 from typing import Mapping
 
 DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
+MIN_TELEMETRY_INTERVAL_S = 1.0
+MAX_TELEMETRY_INTERVAL_S = 60.0
 _LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
 # scheme://host[:port] with nothing after it; browsers send origins in exactly this form.
 _ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
@@ -40,6 +45,9 @@ class Settings:
     # 20 warm-up + 100 measured runs) took 5.32 s on an Apple M5 (Section 3.2);
     # 60 s leaves >10x headroom for slower machines.
     benchmark_timeout_s: float = 60.0
+    # 1 s floor: each reading spends 0.5 s measuring CPU load, so faster
+    # sampling would keep the sampler itself busy most of the time.
+    telemetry_interval_s: float = 2.0
 
     def __post_init__(self) -> None:
         for origin in self.cors_origins:
@@ -54,6 +62,16 @@ class Settings:
         if not (math.isfinite(self.benchmark_timeout_s) and 0 < self.benchmark_timeout_s <= 600):
             raise ConfigurationError(
                 f"benchmark timeout must be in (0, 600] s, got {self.benchmark_timeout_s}")
+        if not (math.isfinite(self.telemetry_interval_s)
+                and MIN_TELEMETRY_INTERVAL_S <= self.telemetry_interval_s <= MAX_TELEMETRY_INTERVAL_S):
+            raise ConfigurationError(
+                f"telemetry interval must be in [{MIN_TELEMETRY_INTERVAL_S:g}, "
+                f"{MAX_TELEMETRY_INTERVAL_S:g}] s, got {self.telemetry_interval_s}")
+
+    @property
+    def telemetry_stale_after_s(self) -> float:
+        # Stale once a whole interval has been missed.
+        return 2 * self.telemetry_interval_s
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] = os.environ) -> Settings:
@@ -78,4 +96,10 @@ class Settings:
             except ValueError:
                 raise ConfigurationError(
                     f"AETHER_BENCHMARK_TIMEOUT_S is not a number: {bench_timeout!r}") from None
+        if (interval := environ.get("AETHER_TELEMETRY_INTERVAL_S")) is not None:
+            try:
+                values["telemetry_interval_s"] = float(interval)
+            except ValueError:
+                raise ConfigurationError(
+                    f"AETHER_TELEMETRY_INTERVAL_S is not a number: {interval!r}") from None
         return cls(**values)  # type: ignore[arg-type]
