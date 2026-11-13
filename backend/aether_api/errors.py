@@ -27,6 +27,7 @@ from aether_bench import (
 )
 
 from .models import ErrorBody, ErrorResponse
+from .telemetry import TelemetryUnavailableError
 
 logger = logging.getLogger("aether.api.errors")
 
@@ -122,6 +123,12 @@ async def _database_error(request: Request, exc: SQLAlchemyError) -> JSONRespons
     return error_response(request, 500, "database_error", "A database error occurred.")
 
 
+async def _telemetry_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    # Already logged with its traceback where it was raised.
+    return error_response(request, 503, "telemetry_unavailable",
+                          "Hardware telemetry could not be collected.")
+
+
 async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     codes = {404: "not_found", 405: "method_not_allowed"}
     message = exc.detail if isinstance(exc.detail, str) else "HTTP error"
@@ -146,6 +153,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(BenchmarkBusyError, _benchmark_busy)  # type: ignore[arg-type]
     app.add_exception_handler(BenchmarkError, _engine_error)  # type: ignore[arg-type]
     app.add_exception_handler(SQLAlchemyError, _database_error)  # type: ignore[arg-type]
+    app.add_exception_handler(TelemetryUnavailableError, _telemetry_unavailable)
     app.add_exception_handler(StarletteHTTPException, _http_error)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _validation_error)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, _unhandled_error)

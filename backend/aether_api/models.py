@@ -184,6 +184,72 @@ class BenchmarkHistoryResponse(_Response):
     time_unit: Literal["ms"]
 
 
+# ---------- live telemetry ----------
+
+
+# Each metric is {value, unit, available, error}: when ``available`` is false,
+# ``value`` is null and ``error`` says why; values are never estimated. The
+# fields are declared per class (not inherited) to keep them in reading order.
+_UNAVAILABLE_REASON = Field(default=None, description="why the value is unavailable")
+
+
+class PercentMetric(_Response):
+    value: Optional[float]
+    unit: Literal["percent"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class CountMetric(_Response):
+    value: Optional[int]
+    unit: Literal["count"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class BytesMetric(_Response):
+    value: Optional[int]
+    unit: Literal["bytes"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class SecondsMetric(_Response):
+    value: Optional[float]
+    unit: Literal["seconds"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class DeviceModel(_Response):
+    id: Optional[str] = Field(description=(
+        "stable pseudonym of this machine (HMAC-SHA256 of its hardware id); "
+        "the raw hardware identifier is never exposed"))
+    available: bool
+    error: Optional[str] = None
+
+
+class CpuTelemetryModel(_Response):
+    utilization: PercentMetric = Field(description="all logical CPUs, averaged over sample_window_s")
+    logical_count: CountMetric
+    sample_window_s: float = Field(description="length of the CPU utilization measurement window")
+
+
+class MemoryTelemetryModel(_Response):
+    total: BytesMetric
+    available: BytesMetric = Field(description="memory that can be given to processes without swapping")
+    utilization: PercentMetric = Field(description="(total - available) / total")
+
+
+class TelemetryResponse(_Response):
+    collected_at_utc: str = Field(description=(
+        "when the CPU window ended and memory and uptime were read (ISO 8601 UTC)"))
+    device: DeviceModel
+    cpu: CpuTelemetryModel
+    memory: MemoryTelemetryModel
+    uptime: SecondsMetric = Field(description="wall-clock time since boot, including sleep")
+
+
 class ErrorBody(_Response):
     code: str = Field(examples=["engine_unavailable"])
     message: str

@@ -38,6 +38,7 @@ Interactive API docs: http://127.0.0.1:8000/docs (OpenAPI schema at `/openapi.js
 |---|---|
 | `GET /api/v1/health` | `status` (`ok`, or `degraded` if the C++ engine is not built), `service`, `version`, `engine_available`. Never runs the engine. |
 | `GET /api/v1/system` | Host hardware and engine build metadata from the C++ collector (`aether_system_info`, no benchmarks). Collected once per process and cached. `null` means the platform could not report a value. |
+| `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. |
 
 ### `POST /api/v1/benchmarks/run` (local development only)
 
@@ -129,6 +130,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `benchmark_busy` | 429 | another benchmark is running (`Retry-After: 5`) |
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
+| `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
 | `database_unavailable` | 503 | PostgreSQL unreachable, pool exhausted or statement timeout |
 | `database_error` | 500 | the database rejected the data (e.g. a constraint); nothing was saved |
 | `internal_error` | 500 | anything unexpected (details are logged server-side only) |
