@@ -1,0 +1,65 @@
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+
+import { ApiError } from "@/lib/api";
+import { mockFetch } from "@/test/fakes";
+import { health, streamStatus } from "@/test/fixtures";
+
+vi.mock("next/navigation", () => ({ usePathname: () => "/benchmarks/abc" }));
+
+import { AppShell, isActive, NAV_ITEMS } from "./AppShell";
+import { SettingsView } from "./SettingsView";
+import { ErrorState } from "./ui";
+
+describe("AppShell", () => {
+  it("lists every section and marks the current one", () => {
+    render(<AppShell><p>content</p></AppShell>);
+    const desktop = screen.getByRole("navigation", { name: "Primary" });
+    expect(Array.from(desktop.querySelectorAll("a")).map((a) => a.textContent)).toEqual(
+      NAV_ITEMS.map((item) => item.label),
+    );
+    const current = screen.getAllByRole("link", { current: "page" });
+    expect(current.map((a) => a.getAttribute("href"))).toEqual(["/benchmarks", "/benchmarks"]); // desktop + mobile
+  });
+
+  it("offers a skip link as the first focusable element", async () => {
+    render(<AppShell><p>content</p></AppShell>);
+    await userEvent.tab();
+    expect(screen.getByRole("link", { name: "Skip to content" })).toHaveFocus();
+  });
+
+  it("matches nested routes but not the root for every path", () => {
+    expect(isActive("/", "/")).toBe(true);
+    expect(isActive("/", "/devices")).toBe(false);
+    expect(isActive("/telemetry", "/telemetry")).toBe(true);
+    expect(isActive("/benchmarks", "/benchmarksX")).toBe(false);
+  });
+});
+
+describe("ErrorState", () => {
+  it("tells the user how to start an unreachable backend", () => {
+    render(<ErrorState error={new ApiError(0, "backend_unreachable", "x")} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Backend not reachable");
+    expect(screen.getByRole("alert")).toHaveTextContent("uvicorn aether_api.main:app");
+  });
+
+  it("shows the API's message and code otherwise", async () => {
+    const retry = vi.fn();
+    render(<ErrorState error={new ApiError(503, "database_unavailable", "The database is unavailable.")} onRetry={retry} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("database_unavailable");
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+});
+
+describe("Settings", () => {
+  it("shows the backend and stream configuration read-only", async () => {
+    mockFetch((url) => ({ body: url.pathname.endsWith("/health") ? health : streamStatus({ subscribers: 1, sampling: true }) }));
+    render(<SettingsView />);
+    expect(await screen.findByText("1 of 4")).toBeInTheDocument();
+    expect(screen.getByText("http://127.0.0.1:8000")).toBeInTheDocument();
+    expect(screen.getByText(/telemetry\/stop/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Refresh"]);
+  });
+});
