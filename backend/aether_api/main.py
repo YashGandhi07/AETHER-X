@@ -8,13 +8,16 @@ own settings and metadata provider.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import signal
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Awaitable, Callable, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,6 +31,9 @@ from .logging_config import configure_logging
 from .persistence import BenchmarkStore
 from .routes import api_v1
 from .system_info import SystemInfoProvider
+from .telemetry import TelemetryService
+from .telemetry_store import TelemetryStore
+from .telemetry_stream import TelemetryBroadcaster
 
 access_log = logging.getLogger("aether.api.access")
 
@@ -36,21 +42,67 @@ access_log = logging.getLogger("aether.api.access")
 _SAFE_REQUEST_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 
 
+_EXIT_SIGNALS = (signal.SIGINT, signal.SIGTERM)
+
+
+def _end_streams_on_exit_signal(broadcaster: TelemetryBroadcaster) -> Callable[[], None]:
+    """Ends open telemetry streams as soon as the server is asked to stop.
+
+    uvicorn waits for open connections to finish before it runs the lifespan
+    shutdown, and an SSE stream never finishes on its own, so without this a
+    Ctrl+C would hang until clients left. The server's own handlers (already
+    installed when the lifespan starts) still run afterwards. Returns a
+    function that restores them. Does nothing off the main thread (tests).
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return lambda: None
+    loop = asyncio.get_running_loop()
+    previous: dict[int, Any] = {}
+
+    def handle(signum: int, frame: Any) -> None:
+        loop.call_soon_threadsafe(broadcaster.stop_accepting)
+        handler = previous.get(signum)
+        if callable(handler):
+            handler(signum, frame)
+
+    for sig in _EXIT_SIGNALS:
+        previous[sig] = signal.signal(sig, handle)
+
+    def restore() -> None:
+        for sig, handler in previous.items():
+            signal.signal(sig, handler)
+    return restore
+
+
 def create_app(settings: Optional[Settings] = None,
                system_info_provider: Optional[SystemInfoProvider] = None,
                benchmark_service: Optional[BenchmarkService] = None,
                database: Optional[Database] = None,
-               benchmark_store: Optional[BenchmarkStore] = None) -> FastAPI:
+               benchmark_store: Optional[BenchmarkStore] = None,
+               telemetry_service: Optional[TelemetryService] = None,
+               telemetry_store: Optional[TelemetryStore] = None,
+               telemetry_broadcaster: Optional[TelemetryBroadcaster] = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     configure_logging(settings.log_level)
     # Lazy: no connection is opened until a caller needs one.
     database = database or Database.from_environment()
     store = benchmark_store or BenchmarkStore(database)
 
+    telemetry = telemetry_service or TelemetryService(stale_after_s=settings.telemetry_stale_after_s)
+    broadcaster = telemetry_broadcaster or TelemetryBroadcaster(
+        telemetry, interval_s=settings.telemetry_interval_s,
+        max_subscribers=settings.telemetry_stream_max_clients)
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
-        database.dispose()  # close pooled connections on shutdown
+        restore_signals = _end_streams_on_exit_signal(broadcaster)
+        try:
+            yield
+        finally:
+            restore_signals()
+        await broadcaster.close()  # end open streams and stop the shared sampler
+        telemetry.close()    # interrupt recordings and retries in progress
+        database.dispose()   # close pooled connections
 
     app = FastAPI(title="AETHER X API", version=__version__, lifespan=lifespan)
     app.state.settings = settings
@@ -60,6 +112,9 @@ def create_app(settings: Optional[Settings] = None,
         benchmark_service or BenchmarkService.from_engine(settings.benchmark_timeout_s, store))
     app.state.database = database
     app.state.benchmark_store = store
+    app.state.telemetry_service = telemetry
+    app.state.telemetry_store = telemetry_store or TelemetryStore(database)
+    app.state.telemetry_broadcaster = broadcaster
 
     # Read-only API without authentication yet: no credentials, GET only,
     # explicitly listed origins (validated in Settings; '*' is rejected).

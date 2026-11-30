@@ -27,6 +27,9 @@ from aether_bench import (
 )
 
 from .models import ErrorBody, ErrorResponse
+from .telemetry import TelemetryBusyError, TelemetryStoppedError, TelemetryUnavailableError
+from .telemetry_store import DeviceIdUnavailableError, TelemetryRateLimitError
+from .telemetry_stream import TelemetryStreamClosedError, TelemetryStreamLimitError
 
 logger = logging.getLogger("aether.api.errors")
 
@@ -122,6 +125,47 @@ async def _database_error(request: Request, exc: SQLAlchemyError) -> JSONRespons
     return error_response(request, 500, "database_error", "A database error occurred.")
 
 
+async def _telemetry_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    # Already logged with its traceback where it was raised.
+    return error_response(request, 503, "telemetry_unavailable",
+                          "Hardware telemetry could not be collected.")
+
+
+async def _telemetry_busy(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 429, "telemetry_busy",
+                          "Another telemetry recording is running; retry after it finishes.",
+                          headers={"Retry-After": str(_BUSY_RETRY_AFTER_S)})
+
+
+async def _telemetry_rate_limited(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 429, "telemetry_rate_limited",
+                          "Too many telemetry readings saved in the last hour; nothing was saved.",
+                          headers={"Retry-After": "60"})
+
+
+async def _telemetry_stream_limit(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 429, "telemetry_stream_limit",
+                          "Too many telemetry streams are open; close one and retry.",
+                          headers={"Retry-After": str(_BUSY_RETRY_AFTER_S)})
+
+
+async def _telemetry_stream_closed(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 503, "telemetry_stream_closed",
+                          "Telemetry streaming is shutting down.")
+
+
+async def _telemetry_stopped(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 503, "telemetry_stopped",
+                          "Telemetry monitoring is stopped; POST /api/v1/telemetry/resume to restart it.")
+
+
+async def _device_id_unavailable(request: Request, exc: Exception) -> JSONResponse:
+    logger.error("telemetry not saved: device id unavailable", extra={"fields": {
+        "request_id": _request_id(request)}})
+    return error_response(request, 503, "device_id_unavailable",
+                          "This machine has no device id, so readings cannot be saved.")
+
+
 async def _http_error(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     codes = {404: "not_found", 405: "method_not_allowed"}
     message = exc.detail if isinstance(exc.detail, str) else "HTTP error"
@@ -146,6 +190,13 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(BenchmarkBusyError, _benchmark_busy)  # type: ignore[arg-type]
     app.add_exception_handler(BenchmarkError, _engine_error)  # type: ignore[arg-type]
     app.add_exception_handler(SQLAlchemyError, _database_error)  # type: ignore[arg-type]
+    app.add_exception_handler(TelemetryUnavailableError, _telemetry_unavailable)
+    app.add_exception_handler(TelemetryBusyError, _telemetry_busy)
+    app.add_exception_handler(TelemetryStoppedError, _telemetry_stopped)
+    app.add_exception_handler(DeviceIdUnavailableError, _device_id_unavailable)
+    app.add_exception_handler(TelemetryRateLimitError, _telemetry_rate_limited)
+    app.add_exception_handler(TelemetryStreamLimitError, _telemetry_stream_limit)
+    app.add_exception_handler(TelemetryStreamClosedError, _telemetry_stream_closed)
     app.add_exception_handler(StarletteHTTPException, _http_error)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _validation_error)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, _unhandled_error)

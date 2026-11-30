@@ -184,6 +184,150 @@ class BenchmarkHistoryResponse(_Response):
     time_unit: Literal["ms"]
 
 
+# ---------- live telemetry ----------
+
+
+# Each metric is {value, unit, available, error}: when ``available`` is false,
+# ``value`` is null and ``error`` says why; values are never estimated. The
+# fields are declared per class (not inherited) to keep them in reading order.
+_UNAVAILABLE_REASON = Field(default=None, description="why the value is unavailable")
+
+
+class PercentMetric(_Response):
+    value: Optional[float]
+    unit: Literal["percent"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class CountMetric(_Response):
+    value: Optional[int]
+    unit: Literal["count"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class BytesMetric(_Response):
+    value: Optional[int]
+    unit: Literal["bytes"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class SecondsMetric(_Response):
+    value: Optional[float]
+    unit: Literal["seconds"]
+    available: bool
+    error: Optional[str] = _UNAVAILABLE_REASON
+
+
+class DeviceModel(_Response):
+    id: Optional[str] = Field(description=(
+        "stable pseudonym of this machine (HMAC-SHA256 of its hardware id); "
+        "the raw hardware identifier is never exposed"))
+    available: bool
+    error: Optional[str] = None
+
+
+class CpuTelemetryModel(_Response):
+    utilization: PercentMetric = Field(description="all logical CPUs, averaged over sample_window_s")
+    logical_count: CountMetric
+    sample_window_s: float = Field(description="length of the CPU utilization measurement window")
+
+
+class MemoryTelemetryModel(_Response):
+    total: BytesMetric
+    available: BytesMetric = Field(description="memory that can be given to processes without swapping")
+    utilization: PercentMetric = Field(description="(total - available) / total")
+
+
+class TelemetryResponse(_Response):
+    collected_at_utc: str = Field(description=(
+        "when the CPU window ended and memory and uptime were read (ISO 8601 UTC)"))
+    device: DeviceModel
+    cpu: CpuTelemetryModel
+    memory: MemoryTelemetryModel
+    uptime: SecondsMetric = Field(description="wall-clock time since boot, including sleep")
+
+
+class FreshnessModel(_Response):
+    age_s: float = Field(description="seconds between collected_at_utc and sending this reading")
+    stale_after_s: float = Field(description="age beyond which a reading counts as stale")
+    stale: bool = Field(description="true if age_s > stale_after_s; the reading is old, not re-measured")
+
+
+class LiveTelemetryResponse(TelemetryResponse):
+    """A live reading with its age when sent."""
+
+    freshness: FreshnessModel
+
+
+class TelemetryStreamStatus(_Response):
+    subscribers: int = Field(description="telemetry streams open now")
+    max_subscribers: int
+    sampling: bool = Field(description="whether the shared sampler is running (only while a stream is open)")
+    stopped: bool = Field(description="emergency stop in effect: no sampling until resumed")
+    interval_s: float = Field(description="seconds between streamed readings")
+    heartbeat_s: float
+    max_duration_s: float = Field(description="a stream is ended after this long; clients reconnect")
+
+
+class TelemetryStopResponse(_Response):
+    stopped: bool
+    streams_ended: int = Field(description="open streams ended by this request")
+    recording_interrupted: bool = Field(description="a recording was running; it saves nothing")
+
+
+class TelemetrySampleModel(TelemetryResponse):
+    """A saved reading: the same shape as GET /telemetry/current, plus storage details."""
+
+    id: int
+    recorded_at_utc: str = Field(description="when the reading was saved (ISO 8601 UTC)")
+
+
+MAX_TELEMETRY_RECORD_COUNT = 10
+MAX_TELEMETRY_RECORD_INTERVAL_S = 10.0
+# Upper bound on how long one recording request may block (CPU windows + pauses).
+MAX_TELEMETRY_RECORD_DURATION_S = 60.0
+
+
+class TelemetryRecordRequest(BaseModel):
+    """How many fresh readings to take and save, and the pause between them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    count: int = Field(default=1, ge=1, le=MAX_TELEMETRY_RECORD_COUNT)
+    interval_s: float = Field(default=1.0, ge=0, le=MAX_TELEMETRY_RECORD_INTERVAL_S, allow_inf_nan=False,
+                              description="pause between readings, after each CPU sampling window")
+
+    @model_validator(mode="after")
+    def _check_duration(self) -> TelemetryRecordRequest:
+        # Assumes the default 0.5 s CPU window per reading.
+        if self.count * 0.5 + (self.count - 1) * self.interval_s > MAX_TELEMETRY_RECORD_DURATION_S:
+            raise ValueError(f"count and interval_s together would take longer than "
+                             f"{MAX_TELEMETRY_RECORD_DURATION_S:g} s")
+        return self
+
+
+class TelemetryRecordResponse(_Response):
+    items: list[TelemetrySampleModel] = Field(description="the saved readings, oldest first")
+
+
+MAX_TELEMETRY_HISTORY_PAGE_SIZE = 500
+MAX_TELEMETRY_HISTORY_OFFSET = 1_000_000
+DEVICE_ID_PATTERN = r"^[0-9a-f]{32}$"
+
+
+class TelemetryHistoryResponse(_Response):
+    items: list[TelemetrySampleModel] = Field(description="newest reading first")
+    total: int = Field(description="readings matching the filters, across all pages")
+    limit: int
+    offset: int
+    device_id: Optional[str]
+    since_utc: Optional[str] = Field(description="inclusive lower bound on collected_at")
+    until_utc: Optional[str] = Field(description="exclusive upper bound on collected_at")
+
+
 class ErrorBody(_Response):
     code: str = Field(examples=["engine_unavailable"])
     message: str

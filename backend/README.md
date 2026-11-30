@@ -1,11 +1,12 @@
 # AETHER X backend
 
-Two Python packages on top of the C++ engine in `cpp/`:
+Python packages on top of the C++ engine in `cpp/`:
 
 | Package | Purpose | Dependencies |
 |---|---|---|
 | `aether_bench` | Runs the compiled C++ tools as subprocesses and validates their JSON | standard library only |
 | `aether_api` | FastAPI HTTP service (`/api/v1/...`) built on `aether_bench`, plus the PostgreSQL connection layer | `requirements.txt` |
+| `aether_telemetry` | Live CPU and memory readings for this machine (no API or database code) | `psutil` |
 
 ## Setup (from the repository root)
 
@@ -37,6 +38,13 @@ Interactive API docs: http://127.0.0.1:8000/docs (OpenAPI schema at `/openapi.js
 |---|---|
 | `GET /api/v1/health` | `status` (`ok`, or `degraded` if the C++ engine is not built), `service`, `version`, `engine_available`. Never runs the engine. |
 | `GET /api/v1/system` | Host hardware and engine build metadata from the C++ collector (`aether_system_info`, no benchmarks). Collected once per process and cached. `null` means the platform could not report a value. |
+| `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. Includes `freshness` (`age_s`, `stale_after_s`, `stale`). Never writes to the database. |
+| `POST /api/v1/telemetry/samples` | **Localhost only.** Body `{"count": 1–10, "interval_s": 0–10}` (at most 60 s in total). Takes that many fresh readings, `interval_s` apart, and saves them in one transaction; returns them with their `id` and `recorded_at_utc` (`201`). One recording at a time (`429 telemetry_busy`); at most 1,800 saved readings per device per hour (`429 telemetry_rate_limited`). |
+| `GET /api/v1/telemetry/history` | **Localhost only.** Saved readings, newest first, in the same shape as `/current`. Filters: `device_id` (32 hex), `since` (inclusive) and `until` (exclusive), ISO 8601 with a time zone. `limit` 1–500 (default 100), `offset` 0–1,000,000. |
+| `GET /api/v1/telemetry/stream` | **Localhost only.** Live readings as Server-Sent Events, one per `AETHER_TELEMETRY_INTERVAL_S` (default 2 s), shared by every client. See [Telemetry stream](#telemetry-stream-sse). Never writes to the database. |
+| `GET /api/v1/telemetry/stream/status` | **Localhost only.** `subscribers`, `max_subscribers`, `sampling` (whether the shared sampler runs), `stopped`, `interval_s`, `heartbeat_s`, `max_duration_s`. |
+| `POST /api/v1/telemetry/stop` | **Localhost only.** Emergency stop; see [Emergency stop](#emergency-stop). Returns `stopped`, `streams_ended`, `recording_interrupted`. |
+| `POST /api/v1/telemetry/resume` | **Localhost only.** Lifts the emergency stop. |
 
 ### `POST /api/v1/benchmarks/run` (local development only)
 
@@ -128,6 +136,13 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `benchmark_busy` | 429 | another benchmark is running (`Retry-After: 5`) |
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
+| `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
+| `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
+| `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
+| `telemetry_stopped` | 503 | the emergency stop is in effect (`POST /api/v1/telemetry/resume` lifts it) |
+| `telemetry_stream_limit` | 429 | all `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` stream slots are taken (`Retry-After: 5`) |
+| `telemetry_stream_closed` | 503 | the server is shutting down and accepts no new streams |
+| `telemetry_rate_limited` | 429 | saving would exceed 1,800 readings per device in the last hour (`Retry-After: 60`); nothing was saved |
 | `database_unavailable` | 503 | PostgreSQL unreachable, pool exhausted or statement timeout |
 | `database_error` | 500 | the database rejected the data (e.g. a constraint); nothing was saved |
 | `internal_error` | 500 | anything unexpected (details are logged server-side only) |
@@ -141,6 +156,8 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `AETHER_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `AETHER_ENABLE_BENCHMARKS` | `1` | `1`/`0`/`true`/`false`; the endpoint is localhost-only either way |
 | `AETHER_BENCHMARK_TIMEOUT_S` | `60` | must be in (0, 600] |
+| `AETHER_TELEMETRY_INTERVAL_S` | `2` | seconds between streamed telemetry readings, [1, 60]; readings older than twice this are reported as stale |
+| `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` | `4` | telemetry streams open at once, [1, 16] |
 
 Invalid values stop the service at startup. CORS allows only `GET`, without
 credentials, because the API has no authentication yet.
@@ -245,6 +262,10 @@ The integration tests are skipped when the engine is not built; set
 the real-engine HTTP test commit to the test database described below and
 delete its rows first; they never touch `aether_x_dev`.
 
+`tests/test_telemetry.py` uses a fake psutil (synthetic readings) for failure
+cases and reads this machine for real, cross-checking memory and CPU count
+against the C++ collector.
+
 The database unit tests need no server. `tests/test_database_integration.py`
 runs read-only checks against the real local PostgreSQL and is skipped when it
 is unreachable; `AETHER_REQUIRE_DATABASE=1` makes that a failure.
@@ -254,6 +275,177 @@ migrations against a separate database (`AETHER_TEST_DB_NAME`, default
 `aether_x_test`; the name must end in `_test` because the tests rebuild its
 schema). It needs that database to exist with the same grants as
 `aether_x_dev` and a matching `~/.pgpass` line.
+
+## Hardware telemetry (`aether_telemetry`)
+
+`collect()` returns one `TelemetrySnapshot` of this machine, read through psutil:
+
+| Metric | Unit | Notes |
+|---|---|---|
+| `cpu_utilization` | percent | all logical CPUs, measured over `cpu_sample_s` (default 0.5 s, allowed 0.1–5 s) |
+| `cpu_logical_count` | count | |
+| `memory_total` / `memory_available` | bytes | one reading, so they describe the same instant |
+| `memory_utilization` | percent | (total − available) / total, i.e. memory that cannot be reclaimed without swapping |
+| `uptime` | seconds | wall-clock time since boot, including sleep |
+
+Each snapshot also carries `schema` (`aether.telemetry.v1`), `collected_at`
+(UTC) and `device_id`.
+
+* **Real readings only.** A metric that is unsupported, fails, or reads outside
+  its possible range (e.g. utilization above 100 %) is returned as
+  `{"value": null, "available": false, "error": "..."}`. It is never guessed or
+  clamped, and one failing metric does not affect the others.
+* **CPU sampling blocks** for the window: utilization is a rate between two
+  readings of the CPU time counters, and psutil's non-blocking call returns a
+  meaningless `0.0` the first time.
+* **Device id:** an HMAC-SHA256 pseudonym of the hardware identifier
+  (`IOPlatformUUID` on macOS, `/etc/machine-id` on Linux). It is stable for a
+  machine, but the raw identifier is never returned, stored or logged. It is
+  `null` with `device_id_error` set if no source is available.
+
+```bash
+cd backend
+.venv/bin/python -m aether_telemetry                   # readable table
+.venv/bin/python -m aether_telemetry --json            # full snapshot
+.venv/bin/python -m aether_telemetry --cpu-sample 1.0  # longer CPU window
+```
+
+### Saved telemetry (`telemetry_samples`, migration `0002`)
+
+One row per saved reading: `device_id`, `collected_at` (UTC, microseconds),
+`recorded_at`, `cpu_sample_s` and one column per measurement with its unit in
+the name (`cpu_utilization_percent`, `cpu_logical_count`, `memory_total_bytes`,
+`memory_available_bytes`, `memory_utilization_percent`, `uptime_s`).
+
+* **Unavailable is not zero.** An unavailable measurement is `NULL` with its
+  reason in `unavailable_reasons` (`{"uptime": "..."}`); a CHECK requires a
+  reason for every `NULL` and forbids one for a value, so a measured `0.0` stays
+  distinguishable.
+* Other CHECKs enforce ranges (percentages 0–100, NaN/Infinity rejected,
+  available ≤ total memory) and the device id format. `(device_id,
+  collected_at)` is unique and indexed; `collected_at` is indexed on its own.
+### Telemetry reliability
+
+* **One hardware sample at a time.** `/current`, recordings and the stream all
+  go through one lock, so concurrent callers queue for the 0.5 s CPU window
+  instead of running overlapping samplers. A sample costs a few milliseconds of
+  CPU: psutil sleeps during the window and compares counters afterwards.
+* **Failures.** A metric that cannot be read is data (`value: null` with a
+  reason), not an error, and is not retried. A failure of the collector as a
+  whole is retried once after 0.25 s, then returned as `503
+  telemetry_unavailable`; there are no unbounded retries.
+* **Freshness.** Live readings carry `freshness.age_s` (time since
+  `collected_at_utc` when sent) and `stale` (older than `stale_after_s`, twice
+  the telemetry interval). A reading is never re-dated to look current.
+* **Shutdown.** On application shutdown, recording pauses and retry pauses are
+  interrupted; an interrupted recording saves nothing.
+
+### Telemetry stream (SSE)
+
+```bash
+curl -N http://127.0.0.1:8000/api/v1/telemetry/stream
+```
+
+```
+retry: 5000
+
+id: 1
+event: telemetry
+data: {"collected_at_utc":"2026-11-30T02:58:18.215717Z","device":{...},"cpu":{...},"memory":{...},"uptime":{...},"freshness":{"age_s":0.000726,"stale_after_s":4.0,"stale":false}}
+```
+
+| Message | Meaning |
+|---|---|
+| `retry: 5000` | sent first: reconnect after 5 s if the connection drops |
+| `event: telemetry` | one reading, same JSON as `/current`; `id` increases by one per event |
+| `event: telemetry_error` | `{"code", "message", "at_utc"}`: `telemetry_unavailable` (collector failed, after its one retry) or `telemetry_timeout` (no reading within 10 s). The stream continues. |
+| `: heartbeat` | comment sent after 15 s without other output |
+| `event: end` | `{"reason"}`: `shutdown`, `emergency_stop`, `max_duration` (streams end after 1 hour), or `subscriber_limit`. The server closes the stream after it. |
+
+* **One shared sampler.** Every stream receives the same readings from a
+  single sampler, so ten clients cost the same CPU as one. The sampler only
+  runs while at least one stream is open, and stops when the last one closes.
+  It goes through the same one-sample-at-a-time lock as `/current` and
+  recordings.
+* **Off the event loop.** Readings are taken on one dedicated worker thread.
+  A reading that hangs is reported as `telemetry_timeout`, and no further
+  reading starts until it returns, so threads never pile up.
+* **Bounded.** At most `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` streams (default
+  4); each buffers at most 4 events. A client that reads too slowly loses its
+  oldest events instead of growing memory or slowing the others.
+* **Disconnects** end the stream's task and free its slot immediately.
+* **No replay.** `Last-Event-ID` is ignored: readings are live and not kept,
+  so a reconnecting client gets the most recent reading (with its true age in
+  `freshness`) and then new ones.
+* **Nothing is saved.** The stream never writes to PostgreSQL; use `POST
+  /telemetry/samples` to record readings.
+* **Shutdown.** On Ctrl+C or `SIGTERM` open streams get `event: end`
+  (`shutdown`) at once, so the server does not wait for clients to leave.
+
+### Emergency stop
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop     # stop all telemetry sampling
+curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume   # allow it again
+```
+
+`stop` takes effect immediately and never waits for a reading to finish:
+
+* every open stream receives `event: end` (`emergency_stop`) and is closed,
+  and the shared sampler stops;
+* a recording in progress is interrupted and **saves nothing** (its request
+  gets `503 telemetry_stopped`);
+* `/current`, `POST /samples` and `/stream` return `503 telemetry_stopped`
+  until `resume`.
+
+It is idempotent and localhost-only (with the same `Origin` check as the other
+local endpoints, so a web page cannot trigger or undo it). The state is kept
+in memory: restarting the server starts with monitoring allowed. It does not
+cancel a C++ benchmark that is already running; benchmarks are bounded by
+`AETHER_BENCHMARK_TIMEOUT_S` and can be disabled with `AETHER_ENABLE_BENCHMARKS=0`.
+
+### Hardware safety
+
+Telemetry only **reads** counters the operating system already keeps (through
+psutil). It changes no clocks, voltages, power limits, fan curves, firmware or
+OS settings, runs no stress load, and never restarts, sleeps or shuts down the
+machine.
+
+| Safeguard | Limit |
+|---|---|
+| Sampling cost | one 0.5 s CPU window per reading; psutil sleeps during it (a test asserts < 0.1 s of CPU for three readings) |
+| Concurrency | one hardware sample at a time across `/current`, recordings and streams |
+| Stream sampling | one shared sampler, only while a stream is open; interval 1–60 s (default 2 s) |
+| Threads | streams: one worker thread in total; a hung reading blocks new ones instead of adding threads |
+| Clients and memory | ≤ 16 streams (default 4), 4 queued events each, 1 hour per stream |
+| Timeouts | stream reading 10 s; collector failure retried once after 0.25 s |
+| Database writes | only explicit `POST /samples`: ≤ 10 readings per request, one recording at a time, ≤ 1,800 rows per device per hour; streams and `/current` never write |
+| Shutdown | Ctrl+C/`SIGTERM` ends streams first, then interrupts recordings and retries |
+
+Limitations: a recording (`POST /samples`) has no per-reading timeout, so a
+hung OS call would hold that request's worker thread (still one at a time);
+the stop state is not persisted; there is no authentication, so all of this
+relies on the server listening on `127.0.0.1` only.
+
+### Telemetry retention policy
+
+Readings are only saved by an explicit `POST /telemetry/samples`, never by
+`/current` or the stream, and at most 1,800 per device per hour. A stored row
+measured about 150 bytes plus two index entries, so:
+
+| Saving rate | Rows per day | Approximate size per year |
+|---|---|---|
+| 1 per 2 s (the limit, sustained) | 43,200 | ~4 GB |
+| 1 per minute | 1,440 | ~130 MB |
+| 1,000 per day | 1,000 | ~100 MB |
+
+Recommendation: keep full-resolution readings for **30 days** and anything
+needed longer as aggregates (planned, not implemented). Nothing is deleted
+automatically. To prune by hand:
+
+```sql
+DELETE FROM telemetry_samples WHERE collected_at < now() - interval '30 days';
+```
 
 ## Command-line profiler (no API)
 

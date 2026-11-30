@@ -263,3 +263,78 @@ class TimingSample(Base):
         CheckConstraint("sample_index >= 0", name="sample_index_non_negative"),
         CheckConstraint(_finite_non_negative("duration_ms"), name="duration_finite_non_negative"),
     )
+
+
+# ---------- live hardware telemetry ----------
+
+# Metric name (as in aether_telemetry and the API) -> column holding its value.
+# The unit is fixed per column and named by its suffix.
+TELEMETRY_METRIC_COLUMNS: dict[str, str] = {
+    "cpu_utilization": "cpu_utilization_percent",
+    "cpu_logical_count": "cpu_logical_count",
+    "memory_total": "memory_total_bytes",
+    "memory_available": "memory_available_bytes",
+    "memory_utilization": "memory_utilization_percent",
+    "uptime": "uptime_s",
+}
+
+
+def _percent_or_null(column: str) -> str:
+    # NaN and Infinity compare greater than 100 in PostgreSQL, so the upper bound rejects them too.
+    return f"{column} IS NULL OR ({column} >= 0 AND {column} <= 100)"
+
+
+class TelemetrySample(Base):
+    """One live CPU and memory reading of a device (aether_telemetry snapshot).
+
+    NULL in a measurement column means the reading was unavailable, never
+    zero: its reason is stored in ``unavailable_reasons`` under the metric's
+    name, and a CHECK keeps the two in step, so a measured 0.0 % and a
+    missing reading can always be told apart.
+    """
+
+    __tablename__ = "telemetry_samples"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    # The collector's HMAC pseudonym, never the raw hardware identifier.
+    device_id: Mapped[str] = mapped_column(Text)
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    cpu_sample_s: Mapped[float] = mapped_column(Double)
+    # ---- measurements; NULL = unavailable ----
+    cpu_utilization_percent: Mapped[Optional[float]] = mapped_column(Double)
+    cpu_logical_count: Mapped[Optional[int]] = mapped_column(Integer)
+    memory_total_bytes: Mapped[Optional[int]] = mapped_column(BigInteger)
+    memory_available_bytes: Mapped[Optional[int]] = mapped_column(BigInteger)
+    memory_utilization_percent: Mapped[Optional[float]] = mapped_column(Double)
+    uptime_s: Mapped[Optional[float]] = mapped_column(Double)
+    # {"cpu_utilization": "not supported ...", ...}: one entry per NULL measurement.
+    unavailable_reasons: Mapped[dict[str, str]] = mapped_column(
+        JSONB, server_default=text("'{}'::jsonb"))
+
+    __table_args__ = (
+        # One reading per device and instant: re-saving a sample fails instead of duplicating it.
+        # The unique index also serves device + time-range queries in either order.
+        UniqueConstraint("device_id", "collected_at", name="uq_telemetry_samples_device_id_collected_at"),
+        Index(None, "collected_at"),  # history across all devices, newest first
+        CheckConstraint("device_id ~ '^[0-9a-f]{32}$'", name="device_id_format"),
+        # The collector's allowed CPU window (aether_telemetry MIN/MAX_CPU_SAMPLE_S).
+        CheckConstraint("cpu_sample_s >= 0.1 AND cpu_sample_s <= 5", name="cpu_sample_s_range"),
+        CheckConstraint(_percent_or_null("cpu_utilization_percent"), name="cpu_utilization_range"),
+        CheckConstraint(_percent_or_null("memory_utilization_percent"), name="memory_utilization_range"),
+        CheckConstraint("cpu_logical_count IS NULL OR cpu_logical_count > 0",
+                        name="cpu_logical_count_positive"),
+        CheckConstraint("memory_total_bytes IS NULL OR memory_total_bytes > 0",
+                        name="memory_total_positive"),
+        CheckConstraint("memory_available_bytes IS NULL OR (memory_available_bytes >= 0 AND "
+                        "(memory_total_bytes IS NULL OR memory_available_bytes <= memory_total_bytes))",
+                        name="memory_available_valid"),
+        CheckConstraint(f"uptime_s IS NULL OR ({_finite_non_negative('uptime_s')})",
+                        name="uptime_finite_non_negative"),
+        CheckConstraint("jsonb_typeof(unavailable_reasons) = 'object'",
+                        name="unavailable_reasons_is_object"),
+        # A measurement is NULL exactly when a reason is recorded for it.
+        CheckConstraint(" AND ".join(f"(({column} IS NULL) = (unavailable_reasons ? '{metric}'))"
+                                     for metric, column in TELEMETRY_METRIC_COLUMNS.items()),
+                        name="unavailable_iff_reason"),
+    )
