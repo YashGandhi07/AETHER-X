@@ -48,7 +48,8 @@ from .db_support import (
 )
 
 EXPECTED_TABLES = {"alembic_version", "environments", "benchmark_runs", "experiments", "timing_samples",
-                   "telemetry_samples"}
+                   "telemetry_samples", "owner_account", "auth_sessions", "devices", "device_pairings",
+                   "device_actions", "audit_events"}
 T0 = datetime(2000, 1, 1, tzinfo=timezone.utc)  # obviously synthetic timestamps
 
 
@@ -144,7 +145,7 @@ def complete_run(session: Session, samples: list[float] = [1.0, 2.0, 3.0]) -> Be
 def test_migration_creates_tables_indexes_and_triggers(connection: Connection) -> None:
     inspector = inspect(connection)
     assert set(inspector.get_table_names()) == EXPECTED_TABLES
-    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0002"
+    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003"
 
     indexes = {ix["name"] for table in EXPECTED_TABLES for ix in inspector.get_indexes(table)}
     assert {"ix_benchmark_runs_status_started_at", "ix_benchmark_runs_environment_id",
@@ -160,7 +161,14 @@ def test_migration_creates_tables_indexes_and_triggers(connection: Connection) -
         ("benchmark_runs", ("environment_id",), "environments", "RESTRICT"),
         ("experiments", ("run_id",), "benchmark_runs", "CASCADE"),
         ("timing_samples", ("experiment_id",), "experiments", "CASCADE"),
+        ("auth_sessions", ("owner_id",), "owner_account", "CASCADE"),
+        ("device_pairings", ("device_id",), "devices", "RESTRICT"),
+        ("device_actions", ("device_id",), "devices", "RESTRICT"),
+        ("audit_events", ("device_id",), "devices", "RESTRICT"),
+        ("audit_events", ("action_id",), "device_actions", "RESTRICT"),
     }
+    assert connection.execute(text(
+        "SELECT tgenabled FROM pg_trigger WHERE tgname = 'audit_events_append_only'")).scalar_one() == "O"
 
     triggers = connection.execute(text("""
         SELECT tgname, tgdeferrable, tginitdeferred FROM pg_trigger
@@ -187,6 +195,8 @@ def test_downgrade_removes_schema_and_upgrade_is_repeatable(connection: Connecti
     assert set(inspect(connection).get_table_names()) == {"alembic_version"}
     assert connection.execute(text(
         "SELECT count(*) FROM pg_proc WHERE proname = 'check_experiment_sample_count'")).scalar_one() == 0
+    assert connection.execute(text(
+        "SELECT count(*) FROM pg_proc WHERE proname = 'audit_events_append_only'")).scalar_one() == 0
 
     command.upgrade(_alembic(connection), "head")
     assert set(inspect(connection).get_table_names()) == EXPECTED_TABLES

@@ -23,7 +23,8 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 TEST_DB_NAME = os.environ.get("AETHER_TEST_DB_NAME", "aether_x_test")
 REQUIRE_DATABASE = os.environ.get("AETHER_REQUIRE_DATABASE") == "1"
 DATA_TABLES = ("timing_samples", "experiments", "benchmark_runs", "environments",
-               "telemetry_samples")
+               "telemetry_samples", "audit_events", "device_actions", "device_pairings",
+               "devices", "auth_sessions", "owner_account")
 
 
 def db_test_settings() -> DatabaseSettings:

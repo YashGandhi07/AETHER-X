@@ -66,12 +66,26 @@ def test_security_header_present(client: TestClient) -> None:
 # ---------- CORS ----------
 
 
-def test_cors_allows_configured_origin_without_credentials(client: TestClient) -> None:
+def test_cors_allows_configured_origin_with_credentials(client: TestClient) -> None:
+    # The dashboard sends the owner's session cookie, so credentials are allowed,
+    # but only for the explicitly listed origins (never '*').
     response = client.options("/api/v1/system", headers={
         "Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"})
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
-    assert "access-control-allow-credentials" not in response.headers
+    assert response.headers["access-control-allow-credentials"] == "true"
+
+
+def test_cors_preflight_allows_the_csrf_header_only_for_configured_origins(client: TestClient) -> None:
+    allowed = client.options("/api/v1/auth/logout", headers={
+        "Origin": "http://127.0.0.1:3000", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "x-csrf-token, content-type"})
+    assert allowed.status_code == 200
+    assert "x-csrf-token" in allowed.headers["access-control-allow-headers"].lower()
+    refused = client.options("/api/v1/auth/logout", headers={
+        "Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
+        "Access-Control-Request-Headers": "x-csrf-token"})
+    assert refused.status_code == 400 and "access-control-allow-origin" not in refused.headers
 
 
 def test_cors_rejects_unknown_origin(client: TestClient) -> None:
@@ -82,7 +96,7 @@ def test_cors_rejects_unknown_origin(client: TestClient) -> None:
     assert "access-control-allow-origin" not in simple.headers
 
 
-def test_cors_only_allows_get(client: TestClient) -> None:
+def test_cors_only_allows_get_and_post(client: TestClient) -> None:
     response = client.options("/api/v1/system", headers={
         "Origin": "http://localhost:3000", "Access-Control-Request-Method": "DELETE"})
     assert response.status_code == 400
