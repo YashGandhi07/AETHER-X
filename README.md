@@ -67,8 +67,14 @@ Implemented:
 
 - [x] **Web dashboard** (`frontend/`, Next.js + TypeScript, localhost only):
       live telemetry over SSE with a chart, saved telemetry history, benchmark
-      experiments with details, this machine's hardware, and read-only
-      settings. See [`frontend/README.md`](frontend/README.md).
+      experiments with details, this machine's hardware, sign-in, registered
+      devices and pairing, a read-only actions view, and settings. See [`frontend/README.md`](frontend/README.md).
+- [x] **Owner accounts, device pairing and authorized actions** (Section 5,
+      localhost only): one explicitly created owner account with Argon2id
+      passwords, HttpOnly session cookies and CSRF tokens; owner-approved,
+      single-use, expiring device pairing with revocable credentials; an
+      allowlisted, audited action framework (nothing executes on a device
+      yet). See [`backend/SECURITY.md`](backend/SECURITY.md).
 - [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
       and browser tests; C++ build and tests and the full Python suite on macOS,
       including the database tests against a throwaway PostgreSQL 18 cluster.

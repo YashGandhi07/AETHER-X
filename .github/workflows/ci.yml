@@ -1,7 +1,8 @@
 # Lint, type-check, build and test on every pull request and push to main.
 # Uses only GitHub-hosted runners (free for public repositories) and no secrets.
 # Nothing here starts a server reachable from outside the runner, and no test
-# runs a high-load benchmark.
+# runs a high-load benchmark. Owner accounts, devices and actions in the tests
+# are synthetic and exist only in the job's throwaway database.
 name: CI
 
 on:
@@ -80,6 +81,14 @@ jobs:
           brew install postgresql@18
           .github/scripts/start-test-postgres.sh "$(brew --prefix postgresql@18)/bin" \
             "$RUNNER_TEMP/pgdata" 55432
+      - name: Migrations apply to an empty database and match the models
+        working-directory: backend
+        env:
+          AETHER_DB_PORT: "55432"
+          AETHER_DB_PASSWORD: ci-only-app
+        run: |
+          python -m alembic upgrade head
+          python -m alembic check
       - name: Python tests
         env:
           AETHER_DB_PORT: "55432"
