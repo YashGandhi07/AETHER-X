@@ -4,6 +4,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
+import { renderWithAuth } from "@/test/auth";
 import { mockFetch } from "@/test/fakes";
 import { benchmarkHistory, experiment, FIXTURE_EXPERIMENT_ID, liveReading, systemInfo } from "@/test/fixtures";
 
@@ -52,16 +53,19 @@ describe("Benchmarks", () => {
 });
 
 describe("Devices", () => {
-  it("shows only this machine and marks future capabilities as coming later", async () => {
-    mockFetch((url) => ({ body: url.pathname.endsWith("/system") ? systemInfo : liveReading() }));
-    render(<DevicesView />);
+  it("signed out: shows this machine, asks to sign in for devices, marks future capabilities", async () => {
+    const calls = mockFetch((url) => ({ body: url.pathname.endsWith("/system") ? systemInfo : liveReading() }));
+    renderWithAuth(<DevicesView />);
     expect(await screen.findByRole("heading", { name: "TEST_FIXTURE CPU" })).toBeInTheDocument();
     expect(await screen.findByText("0".repeat(32))).toBeInTheDocument();
     const capabilities = screen.getByRole("list");
     expect(within(capabilities).getByText("Remote desktop").closest("li")).toHaveTextContent("Coming later");
-    expect(within(capabilities).getByText("Power management (sleep, wake, restart)").closest("li")).toHaveTextContent("Coming later");
-    expect(screen.getByText(/No other devices are registered/)).toBeInTheDocument();
-    // The only control is a refresh: no remote-control buttons exist.
+    expect(within(capabilities).getByText("Power management (wake, restart, shut down)").closest("li")).toHaveTextContent("Coming later");
+    expect(within(capabilities).getByText("Device pairing and revocation").closest("li")).toHaveTextContent("Available");
+    expect(screen.getByRole("heading", { name: "Sign in to manage devices" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login?next=/devices");
+    // Signed out, nothing asks the API for registered devices, and the only control is a refresh.
+    expect(calls.some((c) => c.startsWith("/api/v1/devices"))).toBe(false);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Refresh"]);
   });
 });

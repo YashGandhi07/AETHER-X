@@ -44,16 +44,39 @@ export class FakeEventSource {
   }
 }
 
-type Route = (url: URL) => { status?: number; body: unknown } | "network-error";
+export interface RecordedRequest {
+  path: string;
+  method: string;
+  headers: Record<string, string>;
+  body: unknown;
+  credentials: RequestCredentials | undefined;
+}
 
-/** Replaces fetch with a router over the backend's paths (TEST DOUBLE; no network). */
+type Route = (url: URL, request: RecordedRequest) => { status?: number; body: unknown } | "network-error";
+
+/**
+ * Replaces fetch with a router over the backend's paths (TEST DOUBLE; no network).
+ * Returns the requested paths; `.requests` holds method, headers and body of each.
+ */
 export function mockFetch(route: Route) {
-  const calls: string[] = [];
-  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+  const requests: RecordedRequest[] = [];
+  const calls = [] as unknown as string[] & { requests: RecordedRequest[] };
+  // Non-enumerable, so `expect(calls).toEqual([...paths])` still compares paths only.
+  Object.defineProperty(calls, "requests", { value: requests, enumerable: false });
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(String(input));
-    calls.push(url.pathname + url.search);
-    const result = route(url);
+    const recorded: RecordedRequest = {
+      path: url.pathname + url.search,
+      method: init?.method ?? "GET",
+      headers: { ...(init?.headers as Record<string, string> | undefined) },
+      body: typeof init?.body === "string" ? JSON.parse(init.body) : undefined,
+      credentials: init?.credentials,
+    };
+    calls.push(recorded.path);
+    requests.push(recorded);
+    const result = route(url, recorded);
     if (result === "network-error") throw new TypeError("Failed to fetch");
+    if (result.status === 204) return new Response(null, { status: 204 });
     return new Response(JSON.stringify(result.body), {
       status: result.status ?? 200,
       headers: { "Content-Type": "application/json" },
