@@ -5,6 +5,8 @@
     GET  /api/v1/telemetry/history   saved readings, filtered and paginated
     GET  /api/v1/telemetry/stream    live readings as Server-Sent Events; never writes
     GET  /api/v1/telemetry/stream/status   open streams and sampler state
+    POST /api/v1/telemetry/stop      emergency stop: end streams, interrupt recording, refuse sampling
+    POST /api/v1/telemetry/resume    lift the emergency stop
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from ..models import (
     TelemetryHistoryResponse,
     TelemetryRecordRequest,
     TelemetryRecordResponse,
+    TelemetryStopResponse,
     TelemetryStreamStatus,
 )
 from ..telemetry import TelemetryService, format_utc
@@ -149,3 +152,37 @@ async def telemetry_stream_status(
         broadcaster: Annotated[TelemetryBroadcaster, Depends(get_telemetry_broadcaster)],
 ) -> TelemetryStreamStatus:
     return broadcaster.status()
+
+
+# Async: both only flip in-memory state and touch the broadcaster, which
+# lives on the event loop. Stopping never waits for a reading to finish.
+@router.post(
+    "/stop",
+    response_model=TelemetryStopResponse,
+    summary="Emergency stop for telemetry monitoring (localhost only)",
+    description="Ends every open stream (`event: end`, reason `emergency_stop`), interrupts a "
+                "recording in progress (it saves nothing) and refuses `/current`, `/samples` and "
+                "`/stream` with `503 telemetry_stopped` until `POST /telemetry/resume`. "
+                "Idempotent. Held in memory: a restarted server starts unstopped.",
+    responses={403: {"model": ErrorResponse}},
+)
+async def stop_telemetry(
+        service: Annotated[TelemetryService, Depends(get_telemetry_service)],
+        broadcaster: Annotated[TelemetryBroadcaster, Depends(get_telemetry_broadcaster)],
+) -> TelemetryStopResponse:
+    interrupted = service.stop()
+    return TelemetryStopResponse(stopped=True, streams_ended=broadcaster.end_all("emergency_stop"),
+                                 recording_interrupted=interrupted)
+
+
+@router.post(
+    "/resume",
+    response_model=TelemetryStopResponse,
+    summary="Lift the telemetry emergency stop (localhost only)",
+    responses={403: {"model": ErrorResponse}},
+)
+async def resume_telemetry(
+        service: Annotated[TelemetryService, Depends(get_telemetry_service)],
+) -> TelemetryStopResponse:
+    service.resume()
+    return TelemetryStopResponse(stopped=False, streams_ended=0, recording_interrupted=False)

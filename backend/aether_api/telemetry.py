@@ -13,6 +13,11 @@ Resource rules:
   recording at a time, never a shared one (a shared sample would be saved
   twice).
 
+Emergency stop: ``stop()`` refuses every new sample (``current``, ``record``
+and the stream) with TelemetryStoppedError and interrupts a recording in
+progress, which then saves nothing. ``resume()`` lifts it. The state is held
+in memory: a restarted process starts unstopped.
+
 Failure rules: a metric the collector cannot read is reported as unavailable
 by the collector itself and is not an error. Only a failure of the collector
 as a whole raises; that is retried once after a short pause (a transient
@@ -56,6 +61,10 @@ class TelemetryBusyError(Exception):
     """Another recording is in progress."""
 
 
+class TelemetryStoppedError(Exception):
+    """Monitoring was stopped with ``TelemetryService.stop()``."""
+
+
 class TelemetryService:
     def __init__(self, collect_snapshot: Callable[[], TelemetrySnapshot] = (
                      lambda: collect(DEFAULT_CPU_SAMPLE_S)),
@@ -66,37 +75,76 @@ class TelemetryService:
         self._current_lock = threading.Lock()    # shares a sample between current() calls
         self._latest: Optional[tuple[float, TelemetrySnapshot]] = None  # (finished, snapshot)
         self._record_lock = threading.Lock()     # one recording at a time
-        self._closed = threading.Event()         # set on shutdown; interrupts pauses
+        self._closed = threading.Event()         # set on shutdown
+        self._stopped = threading.Event()        # emergency stop; cleared by resume()
+        self._stop_count = 0                     # lets a recording notice a stop + resume
+        self._wake = threading.Event()           # set by close() and stop(); interrupts pauses
+        self._state_lock = threading.Lock()
+
+    @property
+    def stopped(self) -> bool:
+        return self._stopped.is_set()
 
     def close(self) -> None:
         """Stops new samples and interrupts pauses (retries, recording intervals)."""
         self._closed.set()
+        self._wake.set()
+
+    def stop(self) -> bool:
+        """Emergency stop. Returns whether a recording was interrupted."""
+        with self._state_lock:
+            self._stopped.set()
+            self._stop_count += 1
+            self._wake.set()
+        recording = self._record_lock.locked()
+        logger.warning("telemetry monitoring stopped", extra={"fields": {
+            "recording_interrupted": recording}})
+        return recording
+
+    def resume(self) -> None:
+        with self._state_lock:
+            self._stopped.clear()
+            if not self._closed.is_set():
+                self._wake.clear()
+        logger.info("telemetry monitoring resumed")
+
+    def _check_running(self, stop_count: Optional[int] = None) -> None:
+        """Raises if shut down, stopped, or (given ``stop_count``) stopped since then."""
+        if self._closed.is_set():
+            raise TelemetryUnavailableError("telemetry service is shutting down")
+        if self._stopped.is_set() or (stop_count is not None and stop_count != self._stop_count):
+            raise TelemetryStoppedError()
 
     def sample(self) -> TelemetrySnapshot:
         """One fresh snapshot, retried once if the collector fails as a whole.
 
         Blocks for the CPU window, plus any wait for another caller's sample.
-        Raises TelemetryUnavailableError on failure or after ``close()``.
+        Raises TelemetryUnavailableError on failure or after ``close()``, and
+        TelemetryStoppedError while stopped.
         """
         for attempt in range(1, COLLECT_ATTEMPTS + 1):
-            if self._closed.is_set():
-                raise TelemetryUnavailableError("telemetry service is shutting down")
-            try:
-                with self._sample_lock:
+            self._check_running()
+            with self._sample_lock:
+                self._check_running()  # a stop may have come while waiting for the lock
+                try:
                     return self._collect()
-            except Exception as exc:
-                # Details stay in the server log; clients get a stable error.
-                logger.warning("telemetry collection failed", exc_info=True, extra={"fields": {
-                    "attempt": attempt, "max_attempts": COLLECT_ATTEMPTS}})
-                if attempt == COLLECT_ATTEMPTS or self._closed.wait(RETRY_PAUSE_S):
-                    raise TelemetryUnavailableError("telemetry collection failed") from exc
+                except Exception as exc:
+                    error = exc
+            # Details stay in the server log; clients get a stable error.
+            logger.warning("telemetry collection failed", exc_info=error, extra={"fields": {
+                "attempt": attempt, "max_attempts": COLLECT_ATTEMPTS}})
+            if attempt == COLLECT_ATTEMPTS:
+                raise TelemetryUnavailableError("telemetry collection failed") from error
+            if self._wake.wait(RETRY_PAUSE_S):  # shutdown or stop during the pause
+                self._check_running()
         raise AssertionError("unreachable")
 
     def current(self) -> LiveTelemetryResponse:
         """A fresh reading, or one that completed while this call waited for it.
 
-        Raises TelemetryUnavailableError if collection fails.
+        Raises TelemetryUnavailableError if collection fails, TelemetryStoppedError while stopped.
         """
+        self._check_running()
         requested = time.monotonic()
         with self._current_lock:
             if self._latest is None or self._latest[0] < requested:
@@ -110,18 +158,23 @@ class TelemetryService:
         """Takes ``count`` fresh snapshots, pausing ``interval_s`` between them.
 
         Blocks for roughly count * (CPU window) + (count - 1) * interval_s.
-        Raises TelemetryBusyError if a recording is already running, or
+        Raises TelemetryBusyError if a recording is already running,
         TelemetryUnavailableError if collection fails or the service shuts
-        down mid-recording (nothing is returned, so nothing partial is saved).
+        down mid-recording, or TelemetryStoppedError if stopped before or
+        during it. Nothing partial is returned, so nothing partial is saved.
         """
+        stop_count = self._stop_count
+        self._check_running(stop_count)
         if not self._record_lock.acquire(blocking=False):
             raise TelemetryBusyError()
         try:
             snapshots = []
             for index in range(count):
-                if index and self._closed.wait(interval_s):
-                    raise TelemetryUnavailableError("telemetry service is shutting down")
+                if index:
+                    self._wake.wait(interval_s)
+                self._check_running(stop_count)
                 snapshots.append(self.sample())
+            self._check_running(stop_count)  # a stop during the last sample still discards the batch
             return snapshots
         finally:
             self._record_lock.release()

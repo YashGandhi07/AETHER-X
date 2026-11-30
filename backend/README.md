@@ -42,7 +42,9 @@ Interactive API docs: http://127.0.0.1:8000/docs (OpenAPI schema at `/openapi.js
 | `POST /api/v1/telemetry/samples` | **Localhost only.** Body `{"count": 1–10, "interval_s": 0–10}` (at most 60 s in total). Takes that many fresh readings, `interval_s` apart, and saves them in one transaction; returns them with their `id` and `recorded_at_utc` (`201`). One recording at a time (`429 telemetry_busy`); at most 1,800 saved readings per device per hour (`429 telemetry_rate_limited`). |
 | `GET /api/v1/telemetry/history` | **Localhost only.** Saved readings, newest first, in the same shape as `/current`. Filters: `device_id` (32 hex), `since` (inclusive) and `until` (exclusive), ISO 8601 with a time zone. `limit` 1–500 (default 100), `offset` 0–1,000,000. |
 | `GET /api/v1/telemetry/stream` | **Localhost only.** Live readings as Server-Sent Events, one per `AETHER_TELEMETRY_INTERVAL_S` (default 2 s), shared by every client. See [Telemetry stream](#telemetry-stream-sse). Never writes to the database. |
-| `GET /api/v1/telemetry/stream/status` | **Localhost only.** `subscribers`, `max_subscribers`, `sampling` (whether the shared sampler runs), `interval_s`, `heartbeat_s`, `max_duration_s`. |
+| `GET /api/v1/telemetry/stream/status` | **Localhost only.** `subscribers`, `max_subscribers`, `sampling` (whether the shared sampler runs), `stopped`, `interval_s`, `heartbeat_s`, `max_duration_s`. |
+| `POST /api/v1/telemetry/stop` | **Localhost only.** Emergency stop; see [Emergency stop](#emergency-stop). Returns `stopped`, `streams_ended`, `recording_interrupted`. |
+| `POST /api/v1/telemetry/resume` | **Localhost only.** Lifts the emergency stop. |
 
 ### `POST /api/v1/benchmarks/run` (local development only)
 
@@ -137,6 +139,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
 | `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
 | `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
+| `telemetry_stopped` | 503 | the emergency stop is in effect (`POST /api/v1/telemetry/resume` lifts it) |
 | `telemetry_stream_limit` | 429 | all `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` stream slots are taken (`Retry-After: 5`) |
 | `telemetry_stream_closed` | 503 | the server is shutting down and accepts no new streams |
 | `telemetry_rate_limited` | 429 | saving would exceed 1,800 readings per device in the last hour (`Retry-After: 60`); nothing was saved |
@@ -357,7 +360,7 @@ data: {"collected_at_utc":"2026-11-30T02:58:18.215717Z","device":{...},"cpu":{..
 | `event: telemetry` | one reading, same JSON as `/current`; `id` increases by one per event |
 | `event: telemetry_error` | `{"code", "message", "at_utc"}`: `telemetry_unavailable` (collector failed, after its one retry) or `telemetry_timeout` (no reading within 10 s). The stream continues. |
 | `: heartbeat` | comment sent after 15 s without other output |
-| `event: end` | `{"reason"}`: `shutdown`, `max_duration` (streams end after 1 hour), or `subscriber_limit`. The server closes the stream after it. |
+| `event: end` | `{"reason"}`: `shutdown`, `emergency_stop`, `max_duration` (streams end after 1 hour), or `subscriber_limit`. The server closes the stream after it. |
 
 * **One shared sampler.** Every stream receives the same readings from a
   single sampler, so ten clients cost the same CPU as one. The sampler only
@@ -378,6 +381,51 @@ data: {"collected_at_utc":"2026-11-30T02:58:18.215717Z","device":{...},"cpu":{..
   /telemetry/samples` to record readings.
 * **Shutdown.** On Ctrl+C or `SIGTERM` open streams get `event: end`
   (`shutdown`) at once, so the server does not wait for clients to leave.
+
+### Emergency stop
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop     # stop all telemetry sampling
+curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume   # allow it again
+```
+
+`stop` takes effect immediately and never waits for a reading to finish:
+
+* every open stream receives `event: end` (`emergency_stop`) and is closed,
+  and the shared sampler stops;
+* a recording in progress is interrupted and **saves nothing** (its request
+  gets `503 telemetry_stopped`);
+* `/current`, `POST /samples` and `/stream` return `503 telemetry_stopped`
+  until `resume`.
+
+It is idempotent and localhost-only (with the same `Origin` check as the other
+local endpoints, so a web page cannot trigger or undo it). The state is kept
+in memory: restarting the server starts with monitoring allowed. It does not
+cancel a C++ benchmark that is already running; benchmarks are bounded by
+`AETHER_BENCHMARK_TIMEOUT_S` and can be disabled with `AETHER_ENABLE_BENCHMARKS=0`.
+
+### Hardware safety
+
+Telemetry only **reads** counters the operating system already keeps (through
+psutil). It changes no clocks, voltages, power limits, fan curves, firmware or
+OS settings, runs no stress load, and never restarts, sleeps or shuts down the
+machine.
+
+| Safeguard | Limit |
+|---|---|
+| Sampling cost | one 0.5 s CPU window per reading; psutil sleeps during it (a test asserts < 0.1 s of CPU for three readings) |
+| Concurrency | one hardware sample at a time across `/current`, recordings and streams |
+| Stream sampling | one shared sampler, only while a stream is open; interval 1–60 s (default 2 s) |
+| Threads | streams: one worker thread in total; a hung reading blocks new ones instead of adding threads |
+| Clients and memory | ≤ 16 streams (default 4), 4 queued events each, 1 hour per stream |
+| Timeouts | stream reading 10 s; collector failure retried once after 0.25 s |
+| Database writes | only explicit `POST /samples`: ≤ 10 readings per request, one recording at a time, ≤ 1,800 rows per device per hour; streams and `/current` never write |
+| Shutdown | Ctrl+C/`SIGTERM` ends streams first, then interrupts recordings and retries |
+
+Limitations: a recording (`POST /samples`) has no per-reading timeout, so a
+hung OS call would hold that request's worker thread (still one at a time);
+the stop state is not persisted; there is no authentication, so all of this
+relies on the server listening on `127.0.0.1` only.
 
 ### Telemetry retention policy
 

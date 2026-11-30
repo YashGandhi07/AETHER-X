@@ -37,7 +37,14 @@ from typing import Optional
 from aether_telemetry import TelemetrySnapshot
 
 from .models import LiveTelemetryResponse, TelemetryResponse, TelemetryStreamStatus
-from .telemetry import TelemetryService, TelemetryUnavailableError, format_utc, freshness, to_response
+from .telemetry import (
+    TelemetryService,
+    TelemetryStoppedError,
+    TelemetryUnavailableError,
+    format_utc,
+    freshness,
+    to_response,
+)
 
 logger = logging.getLogger("aether.api.telemetry_stream")
 
@@ -129,15 +136,17 @@ class TelemetryBroadcaster:
     def status(self) -> TelemetryStreamStatus:
         return TelemetryStreamStatus(
             subscribers=len(self._subscribers), max_subscribers=self.max_subscribers,
-            sampling=self.sampling, interval_s=self.interval_s, heartbeat_s=self.heartbeat_s,
-            max_duration_s=self.max_duration_s)
+            sampling=self.sampling, stopped=self._service.stopped, interval_s=self.interval_s,
+            heartbeat_s=self.heartbeat_s, max_duration_s=self.max_duration_s)
 
     def check_available(self) -> None:
-        """Raises TelemetryStreamClosedError or TelemetryStreamLimitError if a
-        stream opened now would be refused. Called before the response starts,
-        so refusals are ordinary HTTP errors."""
+        """Raises TelemetryStreamClosedError, TelemetryStoppedError or
+        TelemetryStreamLimitError if a stream opened now would be refused.
+        Called before the response starts, so refusals are ordinary HTTP errors."""
         if self._closed:
             raise TelemetryStreamClosedError()
+        if self._service.stopped:
+            raise TelemetryStoppedError()
         if len(self._subscribers) >= self.max_subscribers:
             raise TelemetryStreamLimitError()
 
@@ -194,6 +203,9 @@ class TelemetryBroadcaster:
         except TelemetryStreamClosedError:
             yield _format_end("shutdown")
             return
+        except TelemetryStoppedError:
+            yield _format_end("emergency_stop")
+            return
         except TelemetryStreamLimitError:  # slots filled after check_available()
             yield _format_end("subscriber_limit")
             return
@@ -241,16 +253,20 @@ class TelemetryBroadcaster:
         # awaited again instead of starting another: one worker, one sample.
         if self._pending is None or self._pending.done():
             self._pending = self._executor.submit(self._service.sample)
+        waiter = asyncio.wrap_future(self._pending)
+        # An abandoned wait (timeout, cancellation) must not log "exception never retrieved".
+        waiter.add_done_callback(lambda f: f.cancelled() or f.exception())
         try:
             # shield: a timeout or cancellation abandons the wait, not the running sample.
-            snapshot = await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(self._pending)),
-                                              timeout=self.sample_timeout_s)
+            snapshot = await asyncio.wait_for(asyncio.shield(waiter), timeout=self.sample_timeout_s)
         except TimeoutError:
             logger.warning("telemetry stream sample timed out", extra={"fields": {
                 "timeout_s": self.sample_timeout_s}})
             return self._failure("telemetry_timeout", "Hardware telemetry did not respond in time.")
         except TelemetryUnavailableError:
             return self._failure("telemetry_unavailable", "Hardware telemetry could not be collected.")
+        except TelemetryStoppedError:  # stopped between ticks; stop() also ends the streams
+            return self._failure("telemetry_stopped", "Telemetry monitoring is stopped.")
         except Exception:
             logger.exception("telemetry stream sample failed unexpectedly")
             return self._failure("telemetry_unavailable", "Hardware telemetry could not be collected.")

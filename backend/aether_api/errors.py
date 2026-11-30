@@ -27,7 +27,7 @@ from aether_bench import (
 )
 
 from .models import ErrorBody, ErrorResponse
-from .telemetry import TelemetryBusyError, TelemetryUnavailableError
+from .telemetry import TelemetryBusyError, TelemetryStoppedError, TelemetryUnavailableError
 from .telemetry_store import DeviceIdUnavailableError, TelemetryRateLimitError
 from .telemetry_stream import TelemetryStreamClosedError, TelemetryStreamLimitError
 
@@ -154,6 +154,11 @@ async def _telemetry_stream_closed(request: Request, exc: Exception) -> JSONResp
                           "Telemetry streaming is shutting down.")
 
 
+async def _telemetry_stopped(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 503, "telemetry_stopped",
+                          "Telemetry monitoring is stopped; POST /api/v1/telemetry/resume to restart it.")
+
+
 async def _device_id_unavailable(request: Request, exc: Exception) -> JSONResponse:
     logger.error("telemetry not saved: device id unavailable", extra={"fields": {
         "request_id": _request_id(request)}})
@@ -187,6 +192,7 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(SQLAlchemyError, _database_error)  # type: ignore[arg-type]
     app.add_exception_handler(TelemetryUnavailableError, _telemetry_unavailable)
     app.add_exception_handler(TelemetryBusyError, _telemetry_busy)
+    app.add_exception_handler(TelemetryStoppedError, _telemetry_stopped)
     app.add_exception_handler(DeviceIdUnavailableError, _device_id_unavailable)
     app.add_exception_handler(TelemetryRateLimitError, _telemetry_rate_limited)
     app.add_exception_handler(TelemetryStreamLimitError, _telemetry_stream_limit)

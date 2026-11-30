@@ -266,9 +266,16 @@ class TelemetryStreamStatus(_Response):
     subscribers: int = Field(description="telemetry streams open now")
     max_subscribers: int
     sampling: bool = Field(description="whether the shared sampler is running (only while a stream is open)")
+    stopped: bool = Field(description="emergency stop in effect: no sampling until resumed")
     interval_s: float = Field(description="seconds between streamed readings")
     heartbeat_s: float
     max_duration_s: float = Field(description="a stream is ended after this long; clients reconnect")
+
+
+class TelemetryStopResponse(_Response):
+    stopped: bool
+    streams_ended: int = Field(description="open streams ended by this request")
+    recording_interrupted: bool = Field(description="a recording was running; it saves nothing")
 
 
 class TelemetrySampleModel(TelemetryResponse):
