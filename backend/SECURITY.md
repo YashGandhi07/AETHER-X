@@ -5,12 +5,14 @@ authorized action framework (5.3). Everything here runs on `127.0.0.1` only.
 
 ## Set up the owner account
 
-There is no default account or password. Create the single owner once, on this
-machine (it asks for the password twice, without echo):
+There is no default account or password. Create the single owner once, in a
+terminal on this machine. The command asks for the password twice without
+echo; it refuses to run without a terminal and has no option to pass the
+password as an argument or through a pipe:
 
 ```bash
 cd backend
-.venv/bin/alembic upgrade head                                   # tables from migration 0003
+.venv/bin/alembic upgrade head                                   # tables from migrations 0003 and 0004
 .venv/bin/python -m aether_api.manage create-owner --username <name>
 .venv/bin/python -m aether_api.manage status
 ```
@@ -45,13 +47,25 @@ it, and the emergency stop must never depend on being able to sign in.
   stored. A session ends 2 h after its last use (`AETHER_SESSION_IDLE_TIMEOUT_S`),
   12 h after sign-in (`AETHER_SESSION_MAX_AGE_S`), on logout, on "sign out
   everywhere", on a password reset, or when more than 10 are active.
-* **CSRF**: every state-changing request with a session needs `X-CSRF-Token`,
-  an HMAC of the session token that only allowed origins can read (CORS). The
-  custom header also forces a CORS preflight. The session cookie is
-  `SameSite=Strict` as a second layer.
-* **Brute force**: 5 failed sign-ins per client and 50 overall per 15 minutes
-  (in memory), then `429` with `Retry-After`. The same limits cover password
-  re-entry for approvals.
+* **CSRF**: every state-changing request with a session needs `X-CSRF-Token`
+  (an HMAC of the session token). The token is handed out only in exchange
+  for the password: in the sign-in response and by `POST /auth/unlock`. No
+  read returns it. The dashboard keeps it in page memory only (never storage),
+  so after a reload it can read but asks for the password once before a
+  change. A script on the dashboard's own origin (for example another app
+  later served on `127.0.0.1:3000` while you are signed in) has the cookie
+  but cannot obtain the token, so it cannot change anything. The custom
+  header also forces a CORS preflight, and the cookie is `SameSite=Strict`.
+  Logout needs no token (it only gives up access) so a reloaded tab can sign
+  out; it is still refused from other origins.
+* **Brute force**: every password guess (sign-in, unlock, approvals) reserves
+  a slot before it is checked: 5 per client and 50 overall per 15 minutes,
+  then `429` with `Retry-After`. Pairing codes: 10 per client and 30 overall
+  per 10 minutes. Reservations live in PostgreSQL (`rate_limit_attempts`,
+  migration 0004) under an advisory lock, so the limits are exact under
+  parallel requests, survive restarts and are shared by processes. A
+  successful attempt releases its slot; rows older than a day are pruned.
+  The table holds only the scope, `client:<address>` or `global`, and a time.
 * **Errors**: wrong username and wrong password give the same response.
   Validation errors never echo input. Passwords, tokens and codes are never
   logged or stored in the audit log (enforced in `audit.record`).
@@ -116,14 +130,17 @@ and cancelling are available through the API only.
 ## Remaining threats and limitations
 
 * **Not for remote use yet.** Everything is plain HTTP on loopback. Before any
-  access from another device: TLS, `AETHER_SESSION_COOKIE_SECURE=1`, a
-  rate-limit store shared across processes, and a review of the
-  local-command-line exemption above.
-* **Rate limits are in memory** and reset when the server restarts.
-* **The dashboard origin is trusted.** Any page served from an allowed origin
-  (`http://localhost:3000`, `http://127.0.0.1:3000`) can read the CSRF token
-  of a signed-in owner. Do not run other web apps on those origins while
-  signed in.
+  access from another device: TLS, `AETHER_SESSION_COOKIE_SECURE=1`, rate-limit
+  keys that identify real clients (behind a proxy every client looks the
+  same), and a review of the local-command-line exemption above.
+* **Reads from the dashboard origin.** A script served on an allowed origin
+  while you are signed in can still READ what the dashboard reads (device
+  and action lists), though it can no longer change anything. Do not run
+  other web apps on `127.0.0.1:3000` or `localhost:3000` while signed in.
+  Sessions only work from `127.0.0.1:3000`: from `localhost:3000` the API's
+  `127.0.0.1` cookie is cross-site and is not sent.
+* **A global limit can lock you out**: 50 wrong passwords from anywhere in 15
+  minutes also block you for the rest of that window (see Recovery).
 * **Local processes and the database are inside the boundary.** Anyone who
   can run commands as you, or connect to PostgreSQL as `aether_x_app`, can
   reset the password (`manage reset-password`) or change rows. The audit
@@ -139,7 +156,9 @@ and cancelling are available through the API only.
 | Forgotten password | `.venv/bin/python -m aether_api.manage reset-password` (ends every session) |
 | A session may be stolen | Settings → "Sign out everywhere", or `manage revoke-sessions` |
 | A device credential may be leaked, or the device is lost | Devices → Revoke. The credential stops working immediately; pair it again if needed |
-| Locked out by the sign-in rate limit | Wait 15 minutes, or restart the backend |
+| Locked out by the sign-in rate limit | Wait 15 minutes. To clear it at once: `psql -d aether_x_dev -c "DELETE FROM rate_limit_attempts"` |
+| Changes are locked after a reload | Enter your password in the "Unlock changes" form (reading works without it) |
 | An action is stuck as running | It fails automatically 5 minutes after it started; it is never retried |
 | Monitoring must stop now | Dashboard → Emergency stop, or `curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop` |
 | Undo the Section 5 schema | `.venv/bin/alembic downgrade 0002` (drops the Section 5 tables and their data, including the audit log) |
+| Forgotten username | `.venv/bin/python -m aether_api.manage status` shows whether an owner exists; `psql -d aether_x_dev -c "SELECT username FROM owner_account"` shows the name |

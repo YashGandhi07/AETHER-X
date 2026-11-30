@@ -55,8 +55,12 @@ reporting for your user account (CI sets `NEXT_TELEMETRY_DISABLED=1`).
   Leaving the page or pressing "Pause live updates" closes it.
 * **Signing in.** `/login` signs the owner in (create the account first with
   `python -m aether_api.manage create-owner`; there is no default one). The
-  session is an HttpOnly cookie the page never sees; the CSRF token the API
-  returns is kept in memory only and sent as `X-CSRF-Token` on every write.
+  session is an HttpOnly cookie the page never sees. The CSRF token comes only
+  from sign-in or "Unlock changes" (both need the password), is kept in page
+  memory only and is sent as `X-CSRF-Token` on every write. After a reload
+  the dashboard still reads everything; changes ask for the password once.
+  Open the dashboard at `http://127.0.0.1:3000`: from `localhost:3000` the
+  API's cookie is cross-site and sign-in does not stick.
 * **Only working controls.** Signed out, the dashboard only reads. Signed in,
   it offers what the backend authorizes: the emergency stop and resume,
   device pairing (with the code the device displays), revocation (after a
