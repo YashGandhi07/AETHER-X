@@ -22,7 +22,6 @@ from aether_api.config import Settings
 from aether_api.database import Database
 from aether_api.devices import DeviceService
 from aether_api.main import create_app
-from aether_api.rate_limit import FailureLimiter
 from aether_api.system_info import SystemInfoProvider
 from aether_api.telemetry import TelemetryService
 
@@ -48,21 +47,10 @@ class FakeClock:
 
 
 @dataclass
-class FakeMonotonic:
-    """Monotonic clock for the in-memory rate limiters."""
-
-    value: float = 1000.0
-
-    def __call__(self) -> float:
-        return self.value
-
-
-@dataclass
 class Env:
     app: FastAPI
     db: Database
     clock: FakeClock
-    monotonic: FakeMonotonic
     auth: AuthService
     devices: DeviceService
     actions: ActionService
@@ -74,15 +62,16 @@ class Env:
 def make_env(db: Database, *, settings: Optional[Settings] = None, create_owner: bool = True,
              telemetry_service: Optional[TelemetryService] = None) -> Env:
     settings = settings or Settings()
-    clock, monotonic = FakeClock(), FakeMonotonic()
-    auth = AuthService(db, settings, clock=clock, login_limiter=FailureLimiter(5, 900, clock=monotonic))
-    devices = DeviceService(db, clock=clock, claim_limiter=FailureLimiter(10, 600, clock=monotonic))
+    clock = FakeClock()
+    # The real, persistent (PostgreSQL) rate limiter, on the fake clock.
+    auth = AuthService(db, settings, clock=clock)
+    devices = DeviceService(db, clock=clock)
     actions = ActionService(db, clock=clock)
     app = create_app(settings, SystemInfoProvider(CountingFetch()), database=db, auth_service=auth,
                      device_service=devices, action_service=actions, telemetry_service=telemetry_service)
     if create_owner:
         auth.create_owner(OWNER, PASSWORD)
-    return Env(app, db, clock, monotonic, auth, devices, actions)
+    return Env(app, db, clock, auth, devices, actions)
 
 
 def login(client: TestClient, password: str = PASSWORD) -> str:

@@ -54,7 +54,7 @@ from .db_models import (
     PairingState,
 )
 from .errors import ConflictError, NotFoundError, ServiceError
-from .rate_limit import FailureLimiter
+from .rate_limit import Limiter, PersistentLimiter, Rule
 
 logger = logging.getLogger("aether.api.devices")
 
@@ -128,11 +128,10 @@ def connectivity(device: Device, now: datetime) -> Connectivity:
 
 class DeviceService:
     def __init__(self, database: Database, *, clock: Callable[[], datetime] = utc_now,
-                 claim_limiter: Optional[FailureLimiter] = None) -> None:
+                 limiter: Optional[Limiter] = None) -> None:
         self._database = database
         self._clock = clock
-        self.claim_limiter = claim_limiter or FailureLimiter(CLAIM_FAILURES_PER_CLIENT, CLAIM_WINDOW_S)
-        self._global_claim_limiter = FailureLimiter(CLAIM_FAILURES_GLOBAL, CLAIM_WINDOW_S)
+        self.limiter: Limiter = limiter or PersistentLimiter(database, clock=clock)
 
     def now(self) -> datetime:
         return self._clock()
@@ -217,9 +216,9 @@ class DeviceService:
     # ---------- device: claim ----------
 
     def claim(self, code: str, client: str) -> Claim:
-        client_key = f"client:{client}"
-        self.claim_limiter.check(client_key)
-        self._global_claim_limiter.check("global")
+        reservation = self.limiter.reserve("pairing_claim", [
+            Rule(f"client:{client}", CLAIM_FAILURES_PER_CLIENT, CLAIM_WINDOW_S),
+            Rule("global", CLAIM_FAILURES_GLOBAL, CLAIM_WINDOW_S)])
         now = self.sweep()
         normalized = security.normalize_pairing_code(code)
         with self._database.session() as session:
@@ -227,9 +226,7 @@ class DeviceService:
                 DevicePairing.code_digest == security.digest(normalized)).with_for_update())
             usable = (pairing is not None and pairing.state == PairingState.AWAITING_DEVICE
                       and now < pairing.code_expires_at)
-            if not usable:
-                self.claim_limiter.failure(client_key)
-                self._global_claim_limiter.failure("global")
+            if not usable:                # the reserved attempt stays counted
                 if pairing is not None:   # a real code used twice, late or after cancellation: replay
                     audit.record(session, audit.ANONYMOUS, "device.pairing_claimed", "denied",
                                  details={"pairing_id": str(pairing.id), "reason": f"pairing_{pairing.state}",
@@ -252,7 +249,7 @@ class DeviceService:
                               approval_expires_at=pairing.approval_expires_at)
         if not usable:
             raise PairingCodeInvalidError()
-        self.claim_limiter.reset(client_key)
+        reservation.release()
         return claim
 
     # ---------- owner: devices ----------

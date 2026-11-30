@@ -7,8 +7,12 @@ import type { Session } from "./types";
 
 /**
  * The owner's sign-in state. The session itself is an HttpOnly cookie that
- * scripts never see; this context keeps only what the API returns about it,
- * including the CSRF token, in memory (never in localStorage).
+ * scripts never see. The CSRF token, needed for every change, is returned
+ * only in exchange for the password (sign-in, unlock) and kept in this
+ * page's memory: never in storage, never re-fetchable by a plain read. After
+ * a reload the page can still read everything; changes ask for the password
+ * once ("unlock"). That way another app later served on this origin cannot
+ * pick the token up from a signed-in browser.
  */
 export type AuthState =
   | { status: "loading" }
@@ -17,10 +21,12 @@ export type AuthState =
 
 export interface AuthContextValue {
   state: AuthState;
-  /** The signed-in session, or null. */
+  /** The signed-in session, or null. `csrf_token` is null until signed in or unlocked in this page. */
   session: Session | null;
   refresh: () => void;
   login: (username: string, password: string) => Promise<Session>;
+  /** Re-enter the password to allow changes again in this page. */
+  unlock: (password: string) => Promise<void>;
   logout: () => Promise<void>;
   /** Call when the API says the session is gone (HTTP 401) so the UI stops assuming it. */
   expire: () => void;
@@ -35,12 +41,16 @@ const SIGNED_OUT: Session = {
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<AuthState>({ status: "loading" });
+  const [csrfToken, setCsrfToken] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     api.session(controller.signal).then(
-      (session) => setState({ status: "ready", session }),
+      (session) => {
+        setState({ status: "ready", session });
+        if (!session.authenticated) setCsrfToken(null);
+      },
       (error: unknown) => {
         if (controller.signal.aborted) return;
         setState({ status: "error", error: error instanceof ApiError ? error : new ApiError(0, "unexpected", String(error)) });
@@ -53,32 +63,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (username: string, password: string) => {
     const session = await api.login(username, password);
-    setState({ status: "ready", session });
+    setCsrfToken(session.csrf_token);
+    setState({ status: "ready", session: { ...session, csrf_token: null } });
     return session;
   }, []);
 
-  const session = state.status === "ready" && state.session.authenticated ? state.session : null;
-
-  const logout = useCallback(async () => {
-    if (session?.csrf_token) {
-      try {
-        await api.logout(session.csrf_token);
-      } catch (error) {
-        // Already expired is fine; anything else is reported to the caller.
-        if (!(error instanceof ApiError && error.status === 401)) throw error;
-      }
-    }
-    setState({ status: "ready", session: SIGNED_OUT });
-  }, [session]);
+  const unlock = useCallback(async (password: string) => {
+    const session = await api.unlock(password);
+    setCsrfToken(session.csrf_token);
+  }, []);
 
   const expire = useCallback(() => {
+    setCsrfToken(null);
     setState((current) => current.status === "ready"
       ? { status: "ready", session: { ...SIGNED_OUT, owner_initialized: current.session.owner_initialized } }
       : current);
   }, []);
 
-  const value = useMemo(() => ({ state, session, refresh, login, logout, expire }),
-    [state, session, refresh, login, logout, expire]);
+  const signedIn = state.status === "ready" && state.session.authenticated ? state.session : null;
+  const session = useMemo(() => signedIn ? { ...signedIn, csrf_token: csrfToken } : null, [signedIn, csrfToken]);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.logout();
+    } catch (error) {
+      // Already ended is fine; anything else is reported to the caller.
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+    }
+    setCsrfToken(null);
+    setState({ status: "ready", session: SIGNED_OUT });
+  }, []);
+
+  const value = useMemo(() => ({ state, session, refresh, login, unlock, logout, expire }),
+    [state, session, refresh, login, unlock, logout, expire]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

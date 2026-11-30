@@ -10,6 +10,7 @@ import { formatUtc } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 import { Badge, ErrorState, LoadingState, PageHeader } from "./ui";
+import { UnlockChanges } from "./UnlockChanges";
 
 const STOP = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop";
 const RESUME = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume";
@@ -56,7 +57,7 @@ function AccountCard() {
           </dl>
           <div className="row">
             <button type="button" className="button" onClick={() => void logout()}>Sign out</button>
-            {confirming ? (
+            {!session.csrf_token ? null : confirming ? (
               <span className="row" role="group" aria-label="Confirm signing out everywhere">
                 <span>End every session, including this one?</span>
                 <button type="button" className="button button-danger button-small" onClick={() => void signOutEverywhere()}>Sign out everywhere</button>
@@ -66,6 +67,7 @@ function AccountCard() {
               <button type="button" className="button button-ghost" onClick={() => setConfirming(true)}>Sign out everywhere…</button>
             )}
           </div>
+          {!session.csrf_token && <UnlockChanges what="sign out everywhere" />}
         </div>
       )}
       {message && <p role="status" className="muted">{message}</p>}

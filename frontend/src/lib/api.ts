@@ -115,7 +115,9 @@ export const api = {
   session: (signal?: AbortSignal) => getJson<Session>("/auth/session", signal),
   login: (username: string, password: string) =>
     request<Session>("/auth/login", { method: "POST", body: { username, password } }),
-  logout: (csrfToken: string) => request<void>("/auth/logout", { method: "POST", csrfToken }),
+  /** Exchanges the password for this session's CSRF token again (after a reload). */
+  unlock: (password: string) => request<Session>("/auth/unlock", { method: "POST", body: { password } }),
+  logout: () => request<void>("/auth/logout", { method: "POST" }),
   revokeAllSessions: (csrfToken: string) =>
     request<{ sessions_ended: number }>("/auth/sessions/revoke-all", { method: "POST", csrfToken }),
 

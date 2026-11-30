@@ -36,6 +36,10 @@ class LoginRequest(_Request):
     password: str = Field(min_length=1, max_length=1024)
 
 
+class UnlockRequest(_Request):
+    password: str = Field(min_length=1, max_length=1024, description="the owner's password, re-entered")
+
+
 class SessionResponse(_Response):
     owner_initialized: bool = Field(description="false until create-owner has been run on the server")
     authenticated: bool
@@ -44,7 +48,8 @@ class SessionResponse(_Response):
         default=None, description="when the session ends unless used again (idle or absolute limit)")
     absolute_expires_at_utc: Optional[str] = None
     csrf_token: Optional[str] = Field(
-        default=None, description="send as X-CSRF-Token on every state-changing request")
+        default=None, description="only in the login and unlock responses (never from GET /auth/session); "
+                                  "keep it in memory and send it as X-CSRF-Token on every state-changing request")
 
 
 class SessionsRevokedResponse(_Response):

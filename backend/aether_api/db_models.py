@@ -611,3 +611,24 @@ class AuditEvent(Base):
         Index(None, "action_id"),
         Index(None, "device_id", "occurred_at"),
     )
+
+
+class RateLimitAttempt(Base):
+    """One reserved guess (sign-in password or pairing code) for the
+    persistent rate limiter. Rows of successful attempts are deleted; the
+    rest age out and are pruned after a day. ``key`` is "global" or
+    "client:<loopback address>"; no usernames, passwords or codes."""
+
+    __tablename__ = "rate_limit_attempts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(Text)
+    key: Mapped[str] = mapped_column(Text)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(_one_of("scope", ("login", "pairing_claim")), name="scope_valid"),
+        CheckConstraint("char_length(key) BETWEEN 1 AND 80", name="key_length"),
+        Index(None, "scope", "key", "attempted_at"),
+        Index(None, "attempted_at"),
+    )

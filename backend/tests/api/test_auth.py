@@ -154,7 +154,7 @@ def test_failed_logins_are_rate_limited_per_client(env: Env) -> None:
     assert 1 <= int(limited.headers["retry-after"]) <= 900
     other_client = env.client(("127.0.0.2", 50000))
     assert other_client.post(LOGIN, json={"username": OWNER, "password": PASSWORD}).status_code == 200
-    env.monotonic.value += 901  # the window passes
+    env.clock.advance(seconds=901)  # the window passes
     assert client.post(LOGIN, json={"username": OWNER, "password": PASSWORD}).status_code == 200
 
 

@@ -12,6 +12,7 @@ import { useTelemetryStream, type ChartPoint, type StreamState } from "@/lib/use
 import { LineChart } from "./LineChart";
 import { MetricCard } from "./MetricCard";
 import { StreamIndicator } from "./StreamIndicator";
+import { UnlockChanges } from "./UnlockChanges";
 import { Badge, BACKEND_START_COMMAND, EmptyState, PageHeader } from "./ui";
 
 const RESUME_COMMAND = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume";
@@ -71,7 +72,8 @@ function MonitoringControls({ stopped, onChanged }: { stopped: boolean; onChange
   const { session, expire } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (!session?.csrf_token) return null;
+  if (!session) return null;
+  if (!session.csrf_token) return <UnlockChanges what={stopped ? "resume monitoring" : "use the emergency stop"} />;
   const csrf = session.csrf_token;
 
   async function run(task: (token: string) => Promise<unknown>) {

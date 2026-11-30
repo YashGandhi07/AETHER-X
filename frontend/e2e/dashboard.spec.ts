@@ -124,3 +124,25 @@ test("actions page is read-only and lists unavailable types", async ({ page }) =
   await expect(page.getByRole("listitem").filter({ hasText: "Shut the device down" })).toContainText("Coming later");
   await expect(page.getByRole("button", { name: /approve|reject|cancel/i })).toHaveCount(0);
 });
+
+test("after a reload, changes need the password again", async ({ page }) => {
+  await fakeBackend(page);
+  await page.goto("/login?next=/devices");
+  await page.getByLabel("Username").fill("fixture_owner");
+  await page.getByLabel("Password").fill("TEST_FIXTURE password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "TEST_FIXTURE desktop" })).toBeVisible();   // reading still works
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toHaveCount(0);
+  const unlock = page.getByRole("form", { name: "Unlock changes" });
+  await unlock.getByLabel(/Password/).fill("wrong");
+  await unlock.getByRole("button", { name: "Unlock changes" }).click();
+  await expect(unlock.getByRole("alert")).toHaveText("The password is incorrect.");
+  await unlock.getByLabel(/Password/).fill("TEST_FIXTURE password");
+  await unlock.getByRole("button", { name: "Unlock changes" }).click();
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+  // The token is kept in memory only.
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }) + document.cookie)).not.toContain("TEST_FIXTURE-csrf");
+});

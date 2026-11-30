@@ -35,9 +35,10 @@ export interface FakeBackendOptions {
 
 export async function fakeBackend(page: Page, options: FakeBackendOptions = {}) {
   let signedIn = !!options.signedIn;
-  const session = () => signedIn
+  // Like the real backend: the token comes only from login and unlock, never from GET /auth/session.
+  const session = (csrf: string | null = null) => signedIn
     ? { owner_initialized: true, authenticated: true, username: "fixture_owner", expires_at_utc: "2000-01-01T02:00:00.000000Z",
-        absolute_expires_at_utc: "2000-01-01T12:00:00.000000Z", csrf_token: CSRF }
+        absolute_expires_at_utc: "2000-01-01T12:00:00.000000Z", csrf_token: csrf }
     : { owner_initialized: options.ownerInitialized ?? true, authenticated: false, username: null, expires_at_utc: null,
         absolute_expires_at_utc: null, csrf_token: null };
 
@@ -59,7 +60,8 @@ export async function fakeBackend(page: Page, options: FakeBackendOptions = {}) 
     const json = (body: unknown, status = 200) => route.fulfill({ status, json: body, headers: cors });
     const needsSession = path.startsWith("/devices") || path.startsWith("/actions") || path === "/auth/logout";
     if (needsSession && !signedIn) return json({ error: { code: "authentication_required", message: "Sign in." } }, 401);
-    if (request.method() === "POST" && path !== "/auth/login" && request.headers()["x-csrf-token"] !== CSRF) {
+    const tokenFree = ["/auth/login", "/auth/unlock", "/auth/logout"];
+    if (request.method() === "POST" && !tokenFree.includes(path) && request.headers()["x-csrf-token"] !== CSRF) {
       return json({ error: { code: "csrf_failed", message: "TEST_FIXTURE: missing CSRF token" } }, 403);
     }
 
@@ -68,7 +70,13 @@ export async function fakeBackend(page: Page, options: FakeBackendOptions = {}) 
       const body = request.postDataJSON() as { password?: string };
       if (body.password === "wrong") return json({ error: { code: "invalid_credentials", message: "x" } }, 401);
       signedIn = true;
-      return json(session());
+      return json(session(CSRF));
+    }
+    if (path === "/auth/unlock") {
+      if (!signedIn) return json({ error: { code: "authentication_required", message: "Sign in." } }, 401);
+      const body = request.postDataJSON() as { password?: string };
+      if (body.password === "wrong") return json({ error: { code: "reauthentication_failed", message: "x" } }, 403);
+      return json(session(CSRF));
     }
     if (path === "/auth/logout") {
       signedIn = false;

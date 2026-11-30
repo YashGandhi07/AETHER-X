@@ -49,7 +49,7 @@ from .db_support import (
 
 EXPECTED_TABLES = {"alembic_version", "environments", "benchmark_runs", "experiments", "timing_samples",
                    "telemetry_samples", "owner_account", "auth_sessions", "devices", "device_pairings",
-                   "device_actions", "audit_events"}
+                   "device_actions", "audit_events", "rate_limit_attempts"}
 T0 = datetime(2000, 1, 1, tzinfo=timezone.utc)  # obviously synthetic timestamps
 
 
@@ -145,7 +145,7 @@ def complete_run(session: Session, samples: list[float] = [1.0, 2.0, 3.0]) -> Be
 def test_migration_creates_tables_indexes_and_triggers(connection: Connection) -> None:
     inspector = inspect(connection)
     assert set(inspector.get_table_names()) == EXPECTED_TABLES
-    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0003"
+    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
 
     indexes = {ix["name"] for table in EXPECTED_TABLES for ix in inspector.get_indexes(table)}
     assert {"ix_benchmark_runs_status_started_at", "ix_benchmark_runs_environment_id",

@@ -10,6 +10,7 @@ import type { Pairing, PairingCreated, Platform, RegisteredDevice } from "@/lib/
 import { useApi } from "@/lib/useApi";
 
 import { Badge, EmptyState, ErrorState, LoadingState } from "./ui";
+import { UnlockChanges } from "./UnlockChanges";
 
 const CLAIM_POLL_MS = 5000;
 
@@ -56,13 +57,14 @@ function ContactLine({ device }: { device: RegisteredDevice }) {
   return <p className="muted">Claimed a pairing code; approve it below with the code the device shows.</p>;
 }
 
-function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csrf: string; onChanged: () => void }) {
+function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csrf: string | null; onChanged: () => void }) {
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const report = device.last_reported;
 
   async function revoke() {
+    if (!csrf) return;
     setBusy(true);
     setError(null);
     try {
@@ -99,7 +101,7 @@ function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csr
         <dt>Registered</dt>
         <dd>{formatUtc(device.created_at_utc)}</dd>
       </dl>
-      {device.registration !== "revoked" && (
+      {device.registration !== "revoked" && csrf && (
         confirming ? (
           <div className="row" role="group" aria-label={`Confirm revoking ${device.name}`}>
             <span>Revoke {device.name}? Its credential stops working immediately.</span>
@@ -121,12 +123,13 @@ function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csr
   );
 }
 
-function PairingItem({ pairing, csrf, onChanged }: { pairing: Pairing; csrf: string; onChanged: () => void }) {
+function PairingItem({ pairing, csrf, onChanged }: { pairing: Pairing; csrf: string | null; onChanged: () => void }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function run(task: () => Promise<unknown>) {
+    if (!csrf) return;
     setBusy(true);
     setError(null);
     try {
@@ -142,7 +145,7 @@ function PairingItem({ pairing, csrf, onChanged }: { pairing: Pairing; csrf: str
 
   function approve(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    void run(() => api.approvePairing(csrf, pairing.id, code.trim()));
+    void run(() => api.approvePairing(csrf!, pairing.id, code.trim()));
   }
 
   const waiting = pairing.state === "awaiting_device";
@@ -154,6 +157,8 @@ function PairingItem({ pairing, csrf, onChanged }: { pairing: Pairing; csrf: str
       </div>
       {waiting ? (
         <p className="muted">The pairing code works once and expires {formatUtc(pairing.code_expires_at_utc)}.</p>
+      ) : !csrf ? (
+        <p className="muted">A device claimed this code. Unlock changes below to approve or reject it.</p>
       ) : (
         <form className="form-inline" onSubmit={approve}>
           <label>
@@ -169,12 +174,14 @@ function PairingItem({ pairing, csrf, onChanged }: { pairing: Pairing; csrf: str
           </p>
         </form>
       )}
-      <div className="row">
-        <button type="button" className="button button-ghost button-small" disabled={busy}
-          onClick={() => void run(() => api.rejectPairing(csrf, pairing.id))}>
-          {waiting ? "Cancel pairing" : "Reject"}
-        </button>
-      </div>
+      {csrf && (
+        <div className="row">
+          <button type="button" className="button button-ghost button-small" disabled={busy}
+            onClick={() => void run(() => api.rejectPairing(csrf, pairing.id))}>
+            {waiting ? "Cancel pairing" : "Reject"}
+          </button>
+        </div>
+      )}
       {error && <p role="alert" className="form-error">{error}</p>}
     </li>
   );
@@ -240,7 +247,7 @@ function NewPairing({ csrf, onCreated }: { csrf: string; onCreated: () => void }
 export function RegisteredDevices() {
   const { state, session, expire } = useAuth();
   const [version, setVersion] = useState(0);
-  const signedIn = !!session?.csrf_token;
+  const signedIn = !!session;
   const key = `${session?.username ?? "-"}#${version}`;
   // Nothing is requested while signed out (those requests could only fail with 401).
   const devices = useApi((signal) => signedIn ? api.devices(signal) : Promise.resolve({ items: [] }), `devices:${key}`,
@@ -258,7 +265,7 @@ export function RegisteredDevices() {
   }, [waitingForDevice]);
 
   if (state.status !== "ready") return <LoadingState label="Checking sign-in state" rows={2} />;
-  if (!session?.csrf_token) {
+  if (!session) {
     return (
       <EmptyState title="Sign in to manage devices">
         <p className="muted">Registered devices, pairing and revocation are available to the signed-in owner only.</p>
@@ -276,7 +283,7 @@ export function RegisteredDevices() {
       );
     }
   }
-  const csrf = session.csrf_token;
+  const csrf = session.csrf_token;   // null after a reload until unlocked
   const open = pairings.status === "success" ? pairings.data.items : [];
 
   return (
@@ -299,7 +306,7 @@ export function RegisteredDevices() {
 
       <section aria-labelledby="pairing-title" className="stack">
         <h3 id="pairing-title">Pair a device</h3>
-        <NewPairing csrf={csrf} onCreated={reload} />
+        {csrf ? <NewPairing csrf={csrf} onCreated={reload} /> : <UnlockChanges what="pair, approve or revoke devices" />}
         {pairings.status === "error" && <ErrorState error={pairings.error} onRetry={pairings.reload} />}
         {open.length > 0 && (
           <ul className="item-list" aria-label="Open pairings">

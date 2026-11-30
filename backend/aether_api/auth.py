@@ -17,9 +17,11 @@ read the session's own API responses (an allowed origin, via CORS) learns it;
 a forged cross-site request cannot. The custom header also forces a CORS
 preflight, which only the configured origins pass.
 
-Brute force: failed logins are limited per client and globally (see
-LOGIN_*), and every failure costs a full Argon2id verification, including for
-unknown usernames, so timing does not reveal whether a username exists.
+Brute force: password guesses (sign-in, unlock, approvals) are limited per
+client and globally (see LOGIN_*), persistently in PostgreSQL (see
+rate_limit.py), and every failure costs a full Argon2id verification,
+including for unknown usernames, so timing does not reveal whether a
+username exists.
 """
 
 from __future__ import annotations
@@ -44,7 +46,7 @@ from .config import Settings
 from .database import Database
 from .db_models import AuthSession, OwnerAccount
 from .errors import ServiceError
-from .rate_limit import FailureLimiter, RateLimitedError
+from .rate_limit import Limiter, PersistentLimiter, RateLimitedError, Rule
 
 logger = logging.getLogger("aether.api.auth")
 
@@ -65,6 +67,11 @@ OWNER_SCOPES = frozenset({
     "devices:read", "devices:manage", "actions:read", "actions:request", "actions:approve",
     "telemetry:control", "sessions:manage",
 })
+
+
+def _login_rules(client: str) -> list[Rule]:
+    return [Rule(f"client:{client}", LOGIN_FAILURES_PER_CLIENT, LOGIN_WINDOW_S),
+            Rule("global", LOGIN_FAILURES_GLOBAL, LOGIN_WINDOW_S)]
 
 
 def utc_now() -> datetime:
@@ -135,13 +142,13 @@ def validate_username(username: str) -> str:
 class AuthService:
     def __init__(self, database: Database, settings: Settings, *,
                  clock: Callable[[], datetime] = utc_now,
-                 login_limiter: Optional[FailureLimiter] = None) -> None:
+                 limiter: Optional[Limiter] = None) -> None:
         self._database = database
         self._idle = timedelta(seconds=settings.session_idle_timeout_s)
         self._max_age = timedelta(seconds=settings.session_max_age_s)
         self._clock = clock
-        self.login_limiter = login_limiter or FailureLimiter(LOGIN_FAILURES_PER_CLIENT, LOGIN_WINDOW_S)
-        self._global_limiter = FailureLimiter(LOGIN_FAILURES_GLOBAL, LOGIN_WINDOW_S)
+        # Persistent by default: limits survive restarts and are shared by processes.
+        self.limiter: Limiter = limiter or PersistentLimiter(database, clock=clock)
 
     # ---------- account (command line only) ----------
 
@@ -186,10 +193,8 @@ class AuthService:
 
     def login(self, username: str, password: str, client: str) -> NewSession:
         """Raises RateLimitedError or InvalidCredentialsError."""
-        client_key = f"client:{client}"
         try:
-            self.login_limiter.check(client_key)
-            self._global_limiter.check("global")
+            reservation = self.limiter.reserve("login", _login_rules(client))
         except RateLimitedError:
             self._audit_login_denied(client, "rate_limited")
             raise
@@ -199,9 +204,7 @@ class AuthService:
             name_ok = owner is not None and hmac.compare_digest(
                 owner.username.encode(), username.strip().lower().encode())
             password_ok = security.verify_password(stored, password)  # always does the work
-            if not (name_ok and password_ok):
-                self.login_limiter.failure(client_key)
-                self._global_limiter.failure("global")
+            if not (name_ok and password_ok):     # the reserved attempt stays counted
                 audit.record(session, audit.ANONYMOUS, "auth.login", "denied",
                              details={"reason": "invalid_credentials", "client": client})
                 raise_after_commit = True
@@ -222,7 +225,8 @@ class AuthService:
                 info = self._info(row, owner.username)
         if raise_after_commit:          # the denial's audit record is committed first
             raise InvalidCredentialsError()
-        self.login_limiter.reset(client_key)
+        reservation.release()
+        self.limiter.forget("login", f"client:{client}")
         return NewSession(token=token, csrf_token=csrf_token_for(token), info=info)
 
     def authenticate(self, token: Optional[str]) -> Optional[SessionInfo]:
@@ -260,17 +264,20 @@ class AuthService:
                          details={"sessions_ended": ended, "reason": reason})
         return ended
 
-    def verify_owner_password(self, info: SessionInfo, password: str, client: str) -> bool:
-        """Step-up check for sensitive approvals; shares the login failure limits."""
-        client_key = f"client:{client}"
-        self.login_limiter.check(client_key)
-        self._global_limiter.check("global")
+    def verify_owner_password(self, info: SessionInfo, password: str, client: str,
+                              event: Optional[str] = None) -> bool:
+        """Step-up check (unlock, sensitive approvals); shares the sign-in limits.
+        With ``event``, the outcome is audited under that name."""
+        reservation = self.limiter.reserve("login", _login_rules(client))
         with self._database.session() as session:
             owner = session.get(OwnerAccount, 1)
             ok = security.verify_password(owner.password_hash if owner else None, password)
-        if not ok:
-            self.login_limiter.failure(client_key)
-            self._global_limiter.failure("global")
+            if event is not None:
+                audit.record(session, info.actor, event, "success" if ok else "denied",
+                             details={"session_id": str(info.session_id)} if ok
+                             else {"session_id": str(info.session_id), "reason": "wrong_password"})
+        if ok:
+            reservation.release()
         return ok
 
     # ---------- helpers ----------

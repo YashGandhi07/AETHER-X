@@ -12,7 +12,9 @@ Trust boundaries:
   does not stop a page on an allowed origin. Browser requests that change
   state (they always carry Origin or Sec-Fetch-Site) therefore need a
   signed-in owner session AND its CSRF token (``X-CSRF-Token``), which also
-  forces a preflight.
+  forces a preflight. The token is handed out only in exchange for the
+  password (login, unlock), never by a plain read, so another app served on
+  the dashboard's origin cannot obtain it from a signed-in browser.
 * Owner endpoints (accounts, devices, actions) always need the session
   cookie, plus the CSRF token for writes, whatever the client.
 * Device endpoints need a device credential (``Authorization: Bearer``) and
@@ -80,12 +82,23 @@ def require_local_access(request: Request) -> None:
 
 def owner(scope: str) -> Callable[[Request], SessionInfo]:
     """Dependency: the signed-in owner, holding ``scope``; CSRF-checked for writes."""
+    return _owner(scope, csrf=True)
+
+
+def owner_without_csrf(scope: str) -> Callable[[Request], SessionInfo]:
+    """Like ``owner`` but without the CSRF check, for the two writes that must
+    work in a tab that holds no token: unlock (it needs the password instead)
+    and logout (it only gives up access)."""
+    return _owner(scope, csrf=False)
+
+
+def _owner(scope: str, *, csrf: bool) -> Callable[[Request], SessionInfo]:
     def dependency(request: Request) -> SessionInfo:
         require_local_origin(request)
         info = current_session(request)
         if info is None:
             raise AuthenticationRequiredError()
-        if request.method not in _READ_METHODS:
+        if csrf and request.method not in _READ_METHODS:
             _check_csrf(request)
         if scope not in info.scopes:
             raise AccessDeniedError("insufficient_scope", "This session may not do that.")

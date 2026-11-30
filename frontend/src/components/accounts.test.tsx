@@ -5,7 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { renderWithAuth, SIGNED_IN, SIGNED_OUT } from "@/test/auth";
+import { renderWithAuth, SIGNED_IN, SIGNED_IN_LOCKED, SIGNED_OUT } from "@/test/auth";
 import { FakeEventSource, mockFetch } from "@/test/fakes";
 import { action, pairing, registeredDevice, streamStatus } from "@/test/fixtures";
 
@@ -181,6 +181,32 @@ describe("RegisteredDevices", () => {
     }
   });
 
+  it("after a reload shows devices but asks for the password before any change", async () => {
+    const claimed = pairing({ state: "awaiting_approval", claimed_at_utc: "2000-01-01T00:01:00.000000Z",
+      approval_expires_at_utc: "2000-01-01T00:11:00.000000Z", device_id: "d9" });
+    const calls = mockFetch((url) => ({ body: { items: url.pathname.endsWith("/pairings") ? [claimed] : [registeredDevice()] } }));
+    const { auth } = renderWithAuth(<RegisteredDevices />, SIGNED_IN_LOCKED);
+    expect(await screen.findByRole("heading", { name: "TEST_FIXTURE desktop" })).toBeInTheDocument();
+    for (const name of [/Revoke/, "Approve", "Reject", "Create pairing code"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.getByText(/Unlock changes below to approve or reject it/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Password to pair/), "TEST_FIXTURE password");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock changes" }));
+    expect(auth.unlock).toHaveBeenCalledWith("TEST_FIXTURE password");
+    expect(calls.requests.every((r) => r.method === "GET")).toBe(true);
+  });
+
+  it("explains a wrong password when unlocking", async () => {
+    mockFetch(() => ({ body: { items: [] } }));
+    renderWithAuth(<RegisteredDevices />, SIGNED_IN_LOCKED, {
+      unlock: vi.fn(async () => { throw new ApiError(403, "reauthentication_failed", "x"); }) });
+    await userEvent.type(await screen.findByLabelText(/Password to pair/), "TEST_FIXTURE wrong");
+    await userEvent.click(screen.getByRole("button", { name: "Unlock changes" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The password is incorrect.");
+    expect(screen.getByLabelText(/Password to pair/)).toHaveValue("");
+  });
+
   it("tells the owner when the session ended", async () => {
     mockFetch(() => ({ status: 401, body: { error: { code: "authentication_required", message: "x" } } }));
     renderWithAuth(<RegisteredDevices />, SIGNED_IN);
@@ -245,6 +271,13 @@ describe("Dashboard monitoring controls", () => {
     const stop = calls.requests.find((r) => r.path === "/api/v1/telemetry/stop")!;
     expect(stop.method).toBe("POST");
     expect(stop.headers["X-CSRF-Token"]).toBe(CSRF);
+  });
+
+  it("signed in after a reload: asks for the password before the emergency stop", async () => {
+    mockFetch(() => ({ body: streamStatus() }));
+    renderWithAuth(<LiveDashboard />, SIGNED_IN_LOCKED);
+    expect(await screen.findByLabelText("Password to use the emergency stop")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Emergency stop" })).not.toBeInTheDocument();
   });
 
   it("signed in and stopped: offers resume instead of a terminal command", async () => {
