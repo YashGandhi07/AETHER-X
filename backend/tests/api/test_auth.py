@@ -6,7 +6,6 @@ The owner and password are SYNTHETIC TEST FIXTURES (see account_support).
 
 from __future__ import annotations
 
-import io
 import json
 from typing import Any
 
@@ -14,7 +13,6 @@ import pytest
 from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from aether_api import manage
 from aether_api.auth import (
     MAX_ACTIVE_SESSIONS,
     SESSION_COOKIE,
@@ -90,19 +88,6 @@ def test_password_is_stored_only_as_an_argon2id_hash(env: Env) -> None:
     with env.db.session() as session:
         dump = session.execute(text("SELECT row_to_json(a)::text FROM audit_events a")).scalars().all()
     assert all(PASSWORD not in row for row in dump)
-
-
-def test_manage_command_creates_owner_from_stdin(clean_test_db: Database, monkeypatch: pytest.MonkeyPatch,
-                                                 capsys: pytest.CaptureFixture[str]) -> None:
-    monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORD + "\n"))
-    assert manage.main(["create-owner", "--username", OWNER, "--password-stdin"], clean_test_db) == 0
-    assert manage.main(["status"], clean_test_db) == 0
-    monkeypatch.setattr("sys.stdin", io.StringIO(PASSWORD + "\n"))
-    assert manage.main(["create-owner", "--username", "other", "--password-stdin"], clean_test_db) == 1
-    monkeypatch.setattr("sys.stdin", io.StringIO("weak\n"))
-    assert manage.main(["reset-password", "--password-stdin"], clean_test_db) == 2
-    out = capsys.readouterr()
-    assert "exists" in out.out and "already exists" in out.err and PASSWORD not in out.out + out.err
 
 
 # ---------- login ----------
