@@ -70,6 +70,7 @@ Implemented:
       experiments with details, this machine's hardware, and read-only
       settings. See [`frontend/README.md`](frontend/README.md).
 - [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
-      and browser tests; C++ build and tests and the Python tests on macOS.
+      and browser tests; C++ build and tests and the full Python suite on macOS,
+      including the database tests against a throwaway PostgreSQL 18 cluster.
 
 Not started yet: `gpu/`, `ml/`, `infra/` and `docs/` are placeholders.

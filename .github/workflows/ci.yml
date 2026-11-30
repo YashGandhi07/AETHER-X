@@ -67,8 +67,24 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements-dev.txt
       - run: python -m pip install -r backend/requirements-dev.txt
-      # No PostgreSQL on the runner: the database tests skip themselves.
+      # macOS runners cannot run service containers, so the database tests get
+      # a throwaway PostgreSQL 18 cluster inside this job instead. It listens on
+      # localhost only and disappears with the runner; the passwords below are
+      # CI-only values, not credentials for any real database.
+      - name: Start a temporary PostgreSQL 18
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          CI_PG_ADMIN_PASSWORD: ci-only-admin
+          AETHER_DB_PASSWORD: ci-only-app
+        run: |
+          brew install postgresql@18
+          .github/scripts/start-test-postgres.sh "$(brew --prefix postgresql@18)/bin" \
+            "$RUNNER_TEMP/pgdata" 55432
       - name: Python tests
         env:
+          AETHER_DB_PORT: "55432"
+          AETHER_DB_PASSWORD: ci-only-app
+          # Fail instead of skipping when the engine or database is missing.
           AETHER_REQUIRE_INTEGRATION: "1"
+          AETHER_REQUIRE_DATABASE: "1"
         run: python -m pytest backend
