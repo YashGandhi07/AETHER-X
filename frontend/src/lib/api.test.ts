@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { health, systemInfo } from "@/test/fixtures";
+import { FIXTURE_EXPERIMENT_ID, health, systemInfo } from "@/test/fixtures";
 import { mockFetch } from "@/test/fakes";
 
 import { api, ApiError, isExperimentId } from "./api";
@@ -33,7 +33,7 @@ describe("api client", () => {
   });
 
   it("accepts only UUIDs as experiment ids", () => {
-    expect(isExperimentId("7c966b3c-3d91-46f3-8e30-88bef336de36")).toBe(true);
+    expect(isExperimentId(FIXTURE_EXPERIMENT_ID)).toBe(true);
     expect(isExperimentId("../run")).toBe(false);
     expect(isExperimentId("")).toBe(false);
   });
