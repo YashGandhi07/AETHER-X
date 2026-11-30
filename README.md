@@ -20,7 +20,7 @@ AETHER X is an advanced AI/ML, GPU optimization, and software engineering projec
 | Folder        | Purpose                                         |
 |---------------|-------------------------------------------------|
 | `backend/`    | FastAPI services and REST APIs                  |
-| `frontend/`   | React / Next.js / TypeScript web app            |
+| `frontend/`   | Next.js / React / TypeScript web dashboard      |
 | `ml/`         | Machine learning models, training, and evaluation |
 | `gpu/`        | GPU kernels (CUDA) and GPU optimization work    |
 | `cpp/`        | C++ systems and performance engineering         |
@@ -65,4 +65,11 @@ Implemented:
       all clients (`/telemetry/stream`), and an emergency stop. Read-only:
       nothing changes hardware or OS settings.
 
-Not started yet: `gpu/`, `ml/`, `frontend/`, `infra/` and `docs/` are placeholders.
+- [x] **Web dashboard** (`frontend/`, Next.js + TypeScript, localhost only):
+      live telemetry over SSE with a chart, saved telemetry history, benchmark
+      experiments with details, this machine's hardware, and read-only
+      settings. See [`frontend/README.md`](frontend/README.md).
+- [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
+      and browser tests; C++ build and tests and the Python tests on macOS.
+
+Not started yet: `gpu/`, `ml/`, `infra/` and `docs/` are placeholders.
