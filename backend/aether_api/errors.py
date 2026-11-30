@@ -29,6 +29,7 @@ from aether_bench import (
 from .models import ErrorBody, ErrorResponse
 from .telemetry import TelemetryBusyError, TelemetryUnavailableError
 from .telemetry_store import DeviceIdUnavailableError, TelemetryRateLimitError
+from .telemetry_stream import TelemetryStreamClosedError, TelemetryStreamLimitError
 
 logger = logging.getLogger("aether.api.errors")
 
@@ -142,6 +143,17 @@ async def _telemetry_rate_limited(request: Request, exc: Exception) -> JSONRespo
                           headers={"Retry-After": "60"})
 
 
+async def _telemetry_stream_limit(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 429, "telemetry_stream_limit",
+                          "Too many telemetry streams are open; close one and retry.",
+                          headers={"Retry-After": str(_BUSY_RETRY_AFTER_S)})
+
+
+async def _telemetry_stream_closed(request: Request, exc: Exception) -> JSONResponse:
+    return error_response(request, 503, "telemetry_stream_closed",
+                          "Telemetry streaming is shutting down.")
+
+
 async def _device_id_unavailable(request: Request, exc: Exception) -> JSONResponse:
     logger.error("telemetry not saved: device id unavailable", extra={"fields": {
         "request_id": _request_id(request)}})
@@ -177,6 +189,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(TelemetryBusyError, _telemetry_busy)
     app.add_exception_handler(DeviceIdUnavailableError, _device_id_unavailable)
     app.add_exception_handler(TelemetryRateLimitError, _telemetry_rate_limited)
+    app.add_exception_handler(TelemetryStreamLimitError, _telemetry_stream_limit)
+    app.add_exception_handler(TelemetryStreamClosedError, _telemetry_stream_closed)
     app.add_exception_handler(StarletteHTTPException, _http_error)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _validation_error)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, _unhandled_error)

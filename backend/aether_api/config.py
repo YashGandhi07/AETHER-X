@@ -10,6 +10,8 @@
     AETHER_TELEMETRY_INTERVAL_S seconds between streamed telemetry readings
                                (default 2, allowed 1-60); readings older than
                                twice this are reported as stale
+    AETHER_TELEMETRY_STREAM_MAX_CLIENTS  open telemetry streams allowed at
+                               once (default 4, allowed 1-16)
 
 Invalid values fail fast with ConfigurationError instead of starting a
 misconfigured service.
@@ -26,6 +28,7 @@ from typing import Mapping
 DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 MIN_TELEMETRY_INTERVAL_S = 1.0
 MAX_TELEMETRY_INTERVAL_S = 60.0
+MAX_TELEMETRY_STREAM_CLIENTS = 16
 _LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR"})
 # scheme://host[:port] with nothing after it; browsers send origins in exactly this form.
 _ORIGIN = re.compile(r"https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?")
@@ -48,6 +51,8 @@ class Settings:
     # 1 s floor: each reading spends 0.5 s measuring CPU load, so faster
     # sampling would keep the sampler itself busy most of the time.
     telemetry_interval_s: float = 2.0
+    # Clients share one sampler, so this bounds sockets and queues, not CPU.
+    telemetry_stream_max_clients: int = 4
 
     def __post_init__(self) -> None:
         for origin in self.cors_origins:
@@ -67,6 +72,10 @@ class Settings:
             raise ConfigurationError(
                 f"telemetry interval must be in [{MIN_TELEMETRY_INTERVAL_S:g}, "
                 f"{MAX_TELEMETRY_INTERVAL_S:g}] s, got {self.telemetry_interval_s}")
+        if not 1 <= self.telemetry_stream_max_clients <= MAX_TELEMETRY_STREAM_CLIENTS:
+            raise ConfigurationError(
+                f"telemetry stream client limit must be in [1, {MAX_TELEMETRY_STREAM_CLIENTS}], "
+                f"got {self.telemetry_stream_max_clients}")
 
     @property
     def telemetry_stale_after_s(self) -> float:
@@ -102,4 +111,10 @@ class Settings:
             except ValueError:
                 raise ConfigurationError(
                     f"AETHER_TELEMETRY_INTERVAL_S is not a number: {interval!r}") from None
+        if (clients := environ.get("AETHER_TELEMETRY_STREAM_MAX_CLIENTS")) is not None:
+            try:
+                values["telemetry_stream_max_clients"] = int(clients)
+            except ValueError:
+                raise ConfigurationError(
+                    f"AETHER_TELEMETRY_STREAM_MAX_CLIENTS is not an integer: {clients!r}") from None
         return cls(**values)  # type: ignore[arg-type]

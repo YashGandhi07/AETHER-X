@@ -262,6 +262,15 @@ class LiveTelemetryResponse(TelemetryResponse):
     freshness: FreshnessModel
 
 
+class TelemetryStreamStatus(_Response):
+    subscribers: int = Field(description="telemetry streams open now")
+    max_subscribers: int
+    sampling: bool = Field(description="whether the shared sampler is running (only while a stream is open)")
+    interval_s: float = Field(description="seconds between streamed readings")
+    heartbeat_s: float
+    max_duration_s: float = Field(description="a stream is ended after this long; clients reconnect")
+
+
 class TelemetrySampleModel(TelemetryResponse):
     """A saved reading: the same shape as GET /telemetry/current, plus storage details."""
 

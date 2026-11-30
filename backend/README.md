@@ -41,6 +41,8 @@ Interactive API docs: http://127.0.0.1:8000/docs (OpenAPI schema at `/openapi.js
 | `GET /api/v1/telemetry/current` | **Localhost only.** Live CPU utilization, logical CPU count, total/available memory, memory utilization and uptime from `aether_telemetry`, each as `{value, unit, available, error}`, plus `collected_at_utc` and the pseudonymous `device` id. Takes about 0.5 s (CPU sampling window); concurrent requests share one sample. Includes `freshness` (`age_s`, `stale_after_s`, `stale`). Never writes to the database. |
 | `POST /api/v1/telemetry/samples` | **Localhost only.** Body `{"count": 1–10, "interval_s": 0–10}` (at most 60 s in total). Takes that many fresh readings, `interval_s` apart, and saves them in one transaction; returns them with their `id` and `recorded_at_utc` (`201`). One recording at a time (`429 telemetry_busy`); at most 1,800 saved readings per device per hour (`429 telemetry_rate_limited`). |
 | `GET /api/v1/telemetry/history` | **Localhost only.** Saved readings, newest first, in the same shape as `/current`. Filters: `device_id` (32 hex), `since` (inclusive) and `until` (exclusive), ISO 8601 with a time zone. `limit` 1–500 (default 100), `offset` 0–1,000,000. |
+| `GET /api/v1/telemetry/stream` | **Localhost only.** Live readings as Server-Sent Events, one per `AETHER_TELEMETRY_INTERVAL_S` (default 2 s), shared by every client. See [Telemetry stream](#telemetry-stream-sse). Never writes to the database. |
+| `GET /api/v1/telemetry/stream/status` | **Localhost only.** `subscribers`, `max_subscribers`, `sampling` (whether the shared sampler runs), `interval_s`, `heartbeat_s`, `max_duration_s`. |
 
 ### `POST /api/v1/benchmarks/run` (local development only)
 
@@ -135,6 +137,8 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
 | `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
 | `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
+| `telemetry_stream_limit` | 429 | all `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` stream slots are taken (`Retry-After: 5`) |
+| `telemetry_stream_closed` | 503 | the server is shutting down and accepts no new streams |
 | `telemetry_rate_limited` | 429 | saving would exceed 1,800 readings per device in the last hour (`Retry-After: 60`); nothing was saved |
 | `database_unavailable` | 503 | PostgreSQL unreachable, pool exhausted or statement timeout |
 | `database_error` | 500 | the database rejected the data (e.g. a constraint); nothing was saved |
@@ -150,6 +154,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `AETHER_ENABLE_BENCHMARKS` | `1` | `1`/`0`/`true`/`false`; the endpoint is localhost-only either way |
 | `AETHER_BENCHMARK_TIMEOUT_S` | `60` | must be in (0, 600] |
 | `AETHER_TELEMETRY_INTERVAL_S` | `2` | seconds between streamed telemetry readings, [1, 60]; readings older than twice this are reported as stale |
+| `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` | `4` | telemetry streams open at once, [1, 16] |
 
 Invalid values stop the service at startup. CORS allows only `GET`, without
 credentials, because the API has no authentication yet.
@@ -331,6 +336,48 @@ the name (`cpu_utilization_percent`, `cpu_logical_count`, `memory_total_bytes`,
   the telemetry interval). A reading is never re-dated to look current.
 * **Shutdown.** On application shutdown, recording pauses and retry pauses are
   interrupted; an interrupted recording saves nothing.
+
+### Telemetry stream (SSE)
+
+```bash
+curl -N http://127.0.0.1:8000/api/v1/telemetry/stream
+```
+
+```
+retry: 5000
+
+id: 1
+event: telemetry
+data: {"collected_at_utc":"2026-11-30T02:58:18.215717Z","device":{...},"cpu":{...},"memory":{...},"uptime":{...},"freshness":{"age_s":0.000726,"stale_after_s":4.0,"stale":false}}
+```
+
+| Message | Meaning |
+|---|---|
+| `retry: 5000` | sent first: reconnect after 5 s if the connection drops |
+| `event: telemetry` | one reading, same JSON as `/current`; `id` increases by one per event |
+| `event: telemetry_error` | `{"code", "message", "at_utc"}`: `telemetry_unavailable` (collector failed, after its one retry) or `telemetry_timeout` (no reading within 10 s). The stream continues. |
+| `: heartbeat` | comment sent after 15 s without other output |
+| `event: end` | `{"reason"}`: `shutdown`, `max_duration` (streams end after 1 hour), or `subscriber_limit`. The server closes the stream after it. |
+
+* **One shared sampler.** Every stream receives the same readings from a
+  single sampler, so ten clients cost the same CPU as one. The sampler only
+  runs while at least one stream is open, and stops when the last one closes.
+  It goes through the same one-sample-at-a-time lock as `/current` and
+  recordings.
+* **Off the event loop.** Readings are taken on one dedicated worker thread.
+  A reading that hangs is reported as `telemetry_timeout`, and no further
+  reading starts until it returns, so threads never pile up.
+* **Bounded.** At most `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` streams (default
+  4); each buffers at most 4 events. A client that reads too slowly loses its
+  oldest events instead of growing memory or slowing the others.
+* **Disconnects** end the stream's task and free its slot immediately.
+* **No replay.** `Last-Event-ID` is ignored: readings are live and not kept,
+  so a reconnecting client gets the most recent reading (with its true age in
+  `freshness`) and then new ones.
+* **Nothing is saved.** The stream never writes to PostgreSQL; use `POST
+  /telemetry/samples` to record readings.
+* **Shutdown.** On Ctrl+C or `SIGTERM` open streams get `event: end`
+  (`shutdown`) at once, so the server does not wait for clients to leave.
 
 ### Telemetry retention policy
 

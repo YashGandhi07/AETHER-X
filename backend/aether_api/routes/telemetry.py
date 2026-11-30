@@ -3,6 +3,8 @@
     GET  /api/v1/telemetry/current   live reading; never writes to the database
     POST /api/v1/telemetry/samples   take a bounded number of readings and save them
     GET  /api/v1/telemetry/history   saved readings, filtered and paginated
+    GET  /api/v1/telemetry/stream    live readings as Server-Sent Events; never writes
+    GET  /api/v1/telemetry/stream/status   open streams and sampler state
 """
 
 from __future__ import annotations
@@ -11,6 +13,7 @@ from datetime import datetime
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.responses import StreamingResponse
 from fastapi.exceptions import RequestValidationError
 from pydantic import AwareDatetime
 
@@ -23,9 +26,11 @@ from ..models import (
     TelemetryHistoryResponse,
     TelemetryRecordRequest,
     TelemetryRecordResponse,
+    TelemetryStreamStatus,
 )
 from ..telemetry import TelemetryService, format_utc
 from ..telemetry_store import TelemetryStore, to_sample_model
+from ..telemetry_stream import TelemetryBroadcaster
 from .access import require_local_access
 
 router = APIRouter(prefix="/telemetry", tags=["telemetry"],
@@ -38,6 +43,10 @@ def get_telemetry_service(request: Request) -> TelemetryService:
 
 def get_telemetry_store(request: Request) -> TelemetryStore:
     return request.app.state.telemetry_store  # type: ignore[no-any-return]
+
+
+def get_telemetry_broadcaster(request: Request) -> TelemetryBroadcaster:
+    return request.app.state.telemetry_broadcaster  # type: ignore[no-any-return]
 
 
 # Sync handlers: FastAPI runs them in worker threads, so CPU sampling windows
@@ -104,3 +113,39 @@ def telemetry_history(
 
 def _utc_or_none(value: Optional[datetime]) -> Optional[str]:
     return None if value is None else format_utc(value)
+
+
+# Async on purpose: the stream only awaits queues; sampling happens on the
+# broadcaster's worker thread, so an open stream never holds a server thread.
+@router.get(
+    "/stream",
+    response_class=StreamingResponse,
+    summary="Live readings as Server-Sent Events (localhost only)",
+    description="`text/event-stream`. One `telemetry` event per sampling interval "
+                "(`AETHER_TELEMETRY_INTERVAL_S`, default 2 s) with the same body as "
+                "`/current`; `telemetry_error` events when a reading fails; `: heartbeat` "
+                "comments when idle; a final `end` event when the server ends the stream. "
+                "All clients share one sampler. Nothing is saved.",
+    responses={200: {"content": {"text/event-stream": {}}},
+               403: {"model": ErrorResponse}, 429: {"model": ErrorResponse},
+               503: {"model": ErrorResponse}},
+)
+async def telemetry_stream(
+        broadcaster: Annotated[TelemetryBroadcaster, Depends(get_telemetry_broadcaster)],
+) -> StreamingResponse:
+    broadcaster.check_available()  # refusals are sent before any stream bytes
+    return StreamingResponse(
+        broadcaster.events(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+@router.get(
+    "/stream/status",
+    response_model=TelemetryStreamStatus,
+    summary="Open telemetry streams and shared sampler state (localhost only)",
+    responses={403: {"model": ErrorResponse}},
+)
+async def telemetry_stream_status(
+        broadcaster: Annotated[TelemetryBroadcaster, Depends(get_telemetry_broadcaster)],
+) -> TelemetryStreamStatus:
+    return broadcaster.status()
