@@ -71,7 +71,9 @@ test("no page scrolls sideways", async ({ page }) => {
   for (const path of ["/", "/devices", "/benchmarks", `/benchmarks/${FIXTURE_EXPERIMENT_ID}`, "/telemetry", "/settings"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle").catch(() => undefined);
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    expect(overflow, path).toBeLessThanOrEqual(0);
+    // Compare with the device width: mobile emulation widens window.innerWidth to fit overflowing content.
+    const deviceWidth = page.viewportSize()!.width;
+    const contentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(contentWidth, path).toBeLessThanOrEqual(deviceWidth);
   }
 });
