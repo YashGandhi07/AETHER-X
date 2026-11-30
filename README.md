@@ -59,5 +59,10 @@ Implemented:
       metadata and benchmark execution endpoints.
 - [x] **PostgreSQL storage**: experiment schema with Alembic migrations; every
       benchmark run is saved, with history and lookup endpoints.
+- [x] **Hardware telemetry** (`backend/aether_telemetry`, localhost only): live
+      CPU and memory readings (`/telemetry/current`), explicit recording to
+      PostgreSQL with a history endpoint, a Server-Sent Events stream shared by
+      all clients (`/telemetry/stream`), and an emergency stop. Read-only:
+      nothing changes hardware or OS settings.
 
 Not started yet: `gpu/`, `ml/`, `frontend/`, `infra/` and `docs/` are placeholders.
