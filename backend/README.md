@@ -76,7 +76,11 @@ Response (`200`): `status: "succeeded"`, `run_id`, `generated_at_utc`, `time_uni
 
 * **Localhost only.** Requests from any non-loopback client get `403 local_only`;
   browser requests with an `Origin` outside `AETHER_CORS_ORIGINS` get
-  `403 origin_not_allowed`. There is no authentication yet, so do not expose
+  `403 origin_not_allowed`. Requests that change state (benchmarks, recording,
+  emergency stop and resume) are refused from browsers even from an allowed
+  origin (`403 browser_write_not_allowed`): a body-less POST needs no CORS
+  preflight, so the origin list alone would not stop a page on that origin.
+  Use curl or another non-browser client. There is no authentication yet, so do not expose
   the server beyond `127.0.0.1`. `AETHER_ENABLE_BENCHMARKS=0` disables the
   endpoint (`403 benchmarks_disabled`).
 * **Strict input.** Unknown fields, strings/floats/booleans where integers are
@@ -132,7 +136,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 |---|---|---|
 | `engine_not_built` | 503 | an engine executable in `cpp/build` is missing |
 | `engine_timeout` | 504 | the engine exceeded its timeout |
-| `local_only` / `origin_not_allowed` / `benchmarks_disabled` | 403 | benchmark endpoint access refused |
+| `local_only` / `origin_not_allowed` / `browser_write_not_allowed` / `benchmarks_disabled` | 403 | benchmark endpoint access refused |
 | `benchmark_busy` | 429 | another benchmark is running (`Retry-After: 5`) |
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
@@ -275,6 +279,10 @@ migrations against a separate database (`AETHER_TEST_DB_NAME`, default
 `aether_x_test`; the name must end in `_test` because the tests rebuild its
 schema). It needs that database to exist with the same grants as
 `aether_x_dev` and a matching `~/.pgpass` line.
+
+`.github/scripts/start-test-postgres.sh` creates exactly this setup (role,
+both databases, grants) in a new, throwaway cluster; CI uses it so that no
+database test is skipped there (`AETHER_REQUIRE_DATABASE=1`).
 
 ## Hardware telemetry (`aether_telemetry`)
 

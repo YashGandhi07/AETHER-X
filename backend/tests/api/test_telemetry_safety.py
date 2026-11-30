@@ -182,6 +182,32 @@ def test_stop_and_resume_are_localhost_only(fetch: CountingFetch) -> None:
     assert service.stopped
 
 
+@pytest.mark.parametrize("path", [STOP, RESUME, "/api/v1/telemetry/samples"])
+@pytest.mark.parametrize("headers", [{"Origin": "http://localhost:3000"},
+                                     {"Origin": "http://127.0.0.1:3000"},
+                                     {"Sec-Fetch-Site": "same-origin"}])
+def test_browsers_cannot_change_monitoring_even_from_the_dashboard(
+        fetch: CountingFetch, path: str, headers: dict[str, str]) -> None:
+    # A body-less POST is a CORS "simple request": a browser sends it without a
+    # preflight, so the origin list alone would let any page on that origin stop
+    # or resume monitoring. State changes are refused from browsers entirely.
+    collector = ScriptedCollector()
+    service = TelemetryService(collector)
+    store = CountingStore()
+    app = create_app(Settings(), SystemInfoProvider(fetch), telemetry_service=service,
+                     telemetry_store=store)  # type: ignore[arg-type]
+    with TestClient(app, raise_server_exceptions=False, client=("127.0.0.1", 50000)) as local:
+        if path == RESUME:
+            local.post(STOP)
+        response = local.post(path, json={"count": 1} if path.endswith("samples") else None,
+                              headers=headers)
+        status = local.get(STATUS).json()
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "browser_write_not_allowed"
+    assert status["stopped"] is (path == RESUME)  # unchanged
+    assert collector.calls == 0 and store.saves == 0
+
+
 # ---------- resource safety ----------
 
 

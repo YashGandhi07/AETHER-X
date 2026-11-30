@@ -142,9 +142,19 @@ def test_foreign_browser_origin_refused(local_client: TestClient, fake_run: Fake
     # A web page on another site can make a local browser send requests to localhost.
     refused = local_client.post(URL, json=VALID, headers={"Origin": "https://evil.example"})
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "origin_not_allowed"
-    allowed = local_client.post(URL, json=VALID, headers={"Origin": "http://localhost:3000"})
-    assert allowed.status_code == 200
-    assert len(fake_run.specs) == 1
+    assert fake_run.specs == []
+
+
+@pytest.mark.parametrize("headers", [{"Origin": "http://localhost:3000"},
+                                     {"Origin": "http://127.0.0.1:3000"},
+                                     {"Sec-Fetch-Site": "same-site"}])
+def test_browsers_cannot_run_benchmarks_even_from_the_dashboard(
+        local_client: TestClient, fake_run: FakeBenchmarkRun, headers: dict[str, str]) -> None:
+    # No authentication yet: browsers may read, never start work.
+    refused = local_client.post(URL, json=VALID, headers=headers)
+    assert refused.status_code == 403 and refused.json()["error"]["code"] == "browser_write_not_allowed"
+    assert fake_run.specs == []
+    assert local_client.post(URL, json=VALID).status_code == 200  # e.g. curl
 
 
 def test_disabled_by_configuration(fetch: CountingFetch, fake_run: FakeBenchmarkRun) -> None:
