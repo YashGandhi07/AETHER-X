@@ -16,7 +16,7 @@ export const CAPABILITIES = [
   { name: "Remote desktop", detail: "Requires authentication and authorization first", available: false },
   { name: "Game streaming", detail: "Planned", available: false },
   { name: "Power management (sleep, wake, restart)", detail: "Requires authentication and authorization first", available: false },
-  { name: "iPhone access", detail: "Requires authentication; local network only for now", available: false },
+  { name: "iPhone access", detail: "Requires authentication; nothing is reachable from other devices yet", available: false },
 ] as const;
 
 export function DevicesView() {
