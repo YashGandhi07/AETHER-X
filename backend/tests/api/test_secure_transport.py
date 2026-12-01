@@ -9,6 +9,7 @@ SYNTHETIC.
 from __future__ import annotations
 
 import datetime as dt
+import http.client
 import logging
 import os
 import socket
@@ -37,6 +38,7 @@ from aether_api.auth import AuthService
 from aether_api.config import Settings
 from aether_api.database import Database
 from aether_api.devices import DeviceService
+from aether_api.forwarding import FORWARDING_HEADERS
 from aether_api.main import create_app
 from aether_api.system_info import SystemInfoProvider
 
@@ -322,3 +324,22 @@ def test_server_replies_cannot_make_the_agent_run_anything(monkeypatch: pytest.M
     agent.store.save(Identity(uuid.uuid4(), "http://127.0.0.1:8000", "paired",
                               dt.datetime(2000, 1, 1, tzinfo=dt.timezone.utc), "aetherdev_" + "H" * 43))
     assert agent.run(StopAfterWaits(2)) == "stopped"
+
+
+# ---------- forwarding headers ----------
+
+
+@pytest.mark.parametrize("header", sorted(name.decode() for name in FORWARDING_HEADERS))
+def test_forwarding_headers_are_refused(stack: Stack, header: str) -> None:
+    response = stack.owner.get("/api/v1/health", headers={header: "127.0.0.1"})
+    assert response.status_code == 400 and response.json()["error"]["code"] == "proxy_headers_not_accepted"
+
+
+def test_a_spoofed_loopback_address_is_refused_by_the_real_server(stack: Stack) -> None:
+    """Uvicorn would rewrite the client address from X-Forwarded-For; the app refuses first."""
+    with serve(stack.app, None) as port:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        connection.request("GET", "/api/v1/devices", headers={"X-Forwarded-For": "127.0.0.1"})
+        response = connection.getresponse()
+        assert response.status == 400
+        connection.close()

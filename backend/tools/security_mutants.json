@@ -415,6 +415,18 @@
     ]
   },
   {
+    "id": "forwarding-headers",
+    "breaks": "requests with proxy forwarding headers are refused",
+    "file": "aether_api/forwarding.py",
+    "find": "if scope[\"type\"] == \"http\" and any(",
+    "replace": "if False and any(",
+    "tests": [
+      "tests/api/test_secure_transport.py",
+      "-k",
+      "forwarding or spoofed"
+    ]
+  },
+  {
     "id": "agent-ca-binding",
     "breaks": "the credential is only sent to a server vouched for by the CA it was paired with",
     "file": "aether_agent/lifecycle.py",
