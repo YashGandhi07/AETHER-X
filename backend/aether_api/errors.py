@@ -27,6 +27,7 @@ from aether_bench import (
 )
 
 from .models import ErrorBody, ErrorResponse
+from .rate_limit import RateLimitedError
 from .telemetry import TelemetryBusyError, TelemetryStoppedError, TelemetryUnavailableError
 from .telemetry_store import DeviceIdUnavailableError, TelemetryRateLimitError
 from .telemetry_stream import TelemetryStreamClosedError, TelemetryStreamLimitError
@@ -48,6 +49,34 @@ class AccessDeniedError(Exception):
         super().__init__(message)
         self.code = code
         self.message = message
+
+class ServiceError(Exception):
+    """A refusal with a stable, client-safe code. Subclasses set the defaults."""
+
+    status = 400
+    code = "bad_request"
+    message = "The request was refused."
+
+    def __init__(self, message: Optional[str] = None, *, code: Optional[str] = None,
+                 status: Optional[int] = None, headers: Optional[dict[str, str]] = None) -> None:
+        super().__init__(message or self.message)
+        self.message = message or self.message
+        self.code = code or self.code
+        self.status = status or self.status
+        self.headers = headers
+
+
+class AuthenticationRequiredError(ServiceError):
+    status, code, message = 401, "authentication_required", "Sign in to use this endpoint."
+
+
+class NotFoundError(ServiceError):
+    status, code, message = 404, "not_found", "Not found."
+
+
+class ConflictError(ServiceError):
+    status, code, message = 409, "conflict", "The request conflicts with the current state."
+
 
 # Engine failure -> (HTTP status, code, client-safe message). The engine is an
 # upstream dependency: unavailable is 503, slow is 504, wrong answer is 502.
@@ -93,6 +122,18 @@ async def _access_denied(request: Request, exc: AccessDeniedError) -> JSONRespon
         "request_id": _request_id(request), "code": exc.code, "path": request.url.path,
         "client": request.client.host if request.client else None}})
     return error_response(request, 403, exc.code, exc.message)
+
+
+async def _service_error(request: Request, exc: ServiceError) -> JSONResponse:
+    if exc.status in (401, 403):
+        logger.warning("request refused", extra={"fields": {
+            "request_id": _request_id(request), "code": exc.code, "path": request.url.path}})
+    return error_response(request, exc.status, exc.code, exc.message, headers=exc.headers)
+
+
+async def _rate_limited(request: Request, exc: RateLimitedError) -> JSONResponse:
+    return error_response(request, 429, "rate_limited", "Too many failed attempts; try again later.",
+                          headers={"Retry-After": str(exc.retry_after_s)})
 
 
 async def _benchmark_busy(request: Request, exc: BenchmarkBusyError) -> JSONResponse:
@@ -187,6 +228,8 @@ async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
 
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AccessDeniedError, _access_denied)  # type: ignore[arg-type]
+    app.add_exception_handler(ServiceError, _service_error)  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitedError, _rate_limited)  # type: ignore[arg-type]
     app.add_exception_handler(BenchmarkBusyError, _benchmark_busy)  # type: ignore[arg-type]
     app.add_exception_handler(BenchmarkError, _engine_error)  # type: ignore[arg-type]
     app.add_exception_handler(SQLAlchemyError, _database_error)  # type: ignore[arg-type]

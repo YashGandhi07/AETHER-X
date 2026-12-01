@@ -1,0 +1,164 @@
+# Accounts, devices and actions: design, threat model and recovery
+
+Section 5 of AETHER X: owner authentication (5.1), device pairing (5.2) and the
+authorized action framework (5.3). Everything here runs on `127.0.0.1` only.
+
+## Set up the owner account
+
+There is no default account or password. Create the single owner once, in a
+terminal on this machine. The command asks for the password twice without
+echo; it refuses to run without a terminal and has no option to pass the
+password as an argument or through a pipe:
+
+```bash
+cd backend
+.venv/bin/alembic upgrade head                                   # tables from migrations 0003 and 0004
+.venv/bin/python -m aether_api.manage create-owner --username <name>
+.venv/bin/python -m aether_api.manage status
+```
+
+Then sign in on the dashboard (`/login`). Passwords need at least 12 characters,
+must not contain the username and must not be trivially repetitive.
+
+## Trust boundaries
+
+| Caller | How it is identified | What it may do |
+|---|---|---|
+| Anything not on this machine | refused (`403 local_only`) | nothing |
+| A web page on another origin | refused (`403 origin_not_allowed`) | nothing |
+| A browser on the dashboard origin, signed out | `Origin` header, no session | read the existing telemetry, benchmark and system endpoints |
+| The signed-in owner (browser) | HttpOnly session cookie + `X-CSRF-Token` on writes | everything below, plus the emergency stop and resume |
+| A local command-line client (no `Origin`) | loopback address | the existing local endpoints (benchmarks, telemetry stop/resume/recording) as before; **not** accounts, devices or actions without a session |
+| A paired device's agent | `Authorization: Bearer aetherdev_…` | report in (heartbeat), take approved actions for itself, report their outcome |
+| A device that is pending or revoked | credential refused | nothing |
+
+Why local command-line clients keep their access to the existing endpoints: a
+process running as the user on this machine already has the user's power over
+it, and the emergency stop must never depend on being able to sign in.
+
+## 5.1 Authentication
+
+* **Password**: Argon2id (`argon2-cffi`, RFC 9106 low-memory profile: 64 MiB,
+  t=3, p=4, about 18 ms here). Hashes are upgraded on login if the parameters
+  change. Unknown usernames cost the same work, so timing does not reveal them.
+* **Sessions**: a 256-bit random token in an `HttpOnly; SameSite=Strict;
+  Path=/api/v1/` cookie (add `Secure` with `AETHER_SESSION_COOKIE_SECURE=1`
+  whenever the API is served over HTTPS). Only the token's SHA-256 digest is
+  stored. A session ends 2 h after its last use (`AETHER_SESSION_IDLE_TIMEOUT_S`),
+  12 h after sign-in (`AETHER_SESSION_MAX_AGE_S`), on logout, on "sign out
+  everywhere", on a password reset, or when more than 10 are active.
+* **CSRF**: every state-changing request with a session needs `X-CSRF-Token`
+  (an HMAC of the session token). The token is handed out only in exchange
+  for the password: in the sign-in response and by `POST /auth/unlock`. No
+  read returns it. The dashboard keeps it in page memory only (never storage),
+  so after a reload it can read but asks for the password once before a
+  change. A script on the dashboard's own origin (for example another app
+  later served on `127.0.0.1:3000` while you are signed in) has the cookie
+  but cannot obtain the token, so it cannot change anything. The custom
+  header also forces a CORS preflight, and the cookie is `SameSite=Strict`.
+  Logout needs no token (it only gives up access) so a reloaded tab can sign
+  out; it is still refused from other origins.
+* **Brute force**: every password guess (sign-in, unlock, approvals) reserves
+  a slot before it is checked: 5 per client and 50 overall per 15 minutes,
+  then `429` with `Retry-After`. Pairing codes: 10 per client and 30 overall
+  per 10 minutes. Reservations live in PostgreSQL (`rate_limit_attempts`,
+  migration 0004) under an advisory lock, so the limits are exact under
+  parallel requests, survive restarts and are shared by processes. A
+  successful attempt releases its slot; rows older than a day are pruned.
+  The table holds only the scope, `client:<address>` or `global`, and a time.
+* **Errors**: wrong username and wrong password give the same response.
+  Validation errors never echo input. Passwords, tokens and codes are never
+  logged or stored in the audit log (enforced in `audit.record`).
+
+## 5.2 Device identity and pairing
+
+1. The owner creates a pairing on the Devices page. The 12-character code
+   (60 bits) is shown once, works once and expires after 10 minutes.
+2. The device's agent sends the code to `POST /devices/pair/claim`. The code is
+   consumed under a row lock, so a replay (even a concurrent one) fails. The
+   device receives its credential and a 6-digit confirmation code to display.
+   The credential does not work yet (`pending`).
+3. The owner types the code shown on the device. Five wrong entries reject the
+   pairing; it must be approved within 10 minutes of the claim. Only then does
+   the device become `paired`.
+
+Wrong pairing codes are rate limited (10 per client, 30 overall, per 10
+minutes). Device ids are random UUIDs; no hardware identifier is stored.
+Credentials are stored as SHA-256 digests and destroyed on rejection, expiry
+and revocation, so a revoked credential can never work again.
+
+**Status**: `registration` (pending, paired, revoked) is stored. `status`
+`online` means an authenticated contact in the last 90 s; `offline` means
+there was none, and says nothing about whether the device is powered on.
+What a device reports about itself is shown as reported, with its time, and
+never as verified.
+
+There is no device agent yet; the device side is available through the API
+(and is exercised by test doubles).
+
+## 5.3 Authorized actions
+
+* **Allowlist** (`aether_api/actions.py`, also a database CHECK):
+  `device.ping`, `telemetry.report` and `monitoring.pause` (sensitive). Each
+  has a strict payload and result model. Power, remote desktop and the like
+  are listed as unavailable and cannot be requested. Nothing accepts a
+  command string.
+* **Lifecycle**: requested → approved (not sensitive) or awaiting approval
+  (sensitive) → running → succeeded or failed; rejected, cancelled and expired
+  where they apply. Every transition goes through one validated table.
+* **Approval**: a sensitive action needs the owner to re-enter the password
+  in a separate request. Requesting never approves.
+* **Idempotency**: `Idempotency-Key` is required. Repeating it returns the
+  original action; reusing it for a different request is refused (409). A
+  unique constraint enforces this even under concurrency.
+* **Exactly-once hand-off**: devices take work with `FOR UPDATE SKIP LOCKED`,
+  only their own, and only from `approved`.
+* **Cancellation and failure**: actions can be cancelled only before they
+  start. Running actions that do not report within 5 minutes fail
+  (`timed_out`) and are never retried automatically. Unstarted actions expire
+  after 15 minutes. Revoking a device cancels its unstarted actions and fails
+  its running one.
+* **Bounds**: at most 20 unfinished actions per device, 4 KiB payloads and
+  16 KiB results.
+* **Audit**: requests, approvals (including denied ones), starts, outcomes,
+  expiries, pairings, revocations and sign-ins are written to `audit_events`
+  in the same transaction as the change. A trigger rejects UPDATE and DELETE.
+
+The dashboard's Actions page is read-only. Requesting, approving, rejecting
+and cancelling are available through the API only.
+
+## Remaining threats and limitations
+
+* **Not for remote use yet.** Everything is plain HTTP on loopback. Before any
+  access from another device: TLS, `AETHER_SESSION_COOKIE_SECURE=1`, rate-limit
+  keys that identify real clients (behind a proxy every client looks the
+  same), and a review of the local-command-line exemption above.
+* **Reads from the dashboard origin.** A script served on an allowed origin
+  while you are signed in can still READ what the dashboard reads (device
+  and action lists), though it can no longer change anything. Do not run
+  other web apps on `127.0.0.1:3000` or `localhost:3000` while signed in.
+  Sessions only work from `127.0.0.1:3000`: from `localhost:3000` the API's
+  `127.0.0.1` cookie is cross-site and is not sent.
+* **A global limit can lock you out**: 50 wrong passwords from anywhere in 15
+  minutes also block you for the rest of that window (see Recovery).
+* **Local processes and the database are inside the boundary.** Anyone who
+  can run commands as you, or connect to PostgreSQL as `aether_x_app`, can
+  reset the password (`manage reset-password`) or change rows. The audit
+  trigger stops UPDATE/DELETE through normal statements, but the table owner
+  could drop it.
+* **No second factor**, no passkeys, no account lockout notifications.
+* **No device agent exists yet**, so no real device can complete pairing.
+
+## Recovery procedures
+
+| Situation | What to do |
+|---|---|
+| Forgotten password | `.venv/bin/python -m aether_api.manage reset-password` (ends every session) |
+| A session may be stolen | Settings → "Sign out everywhere", or `manage revoke-sessions` |
+| A device credential may be leaked, or the device is lost | Devices → Revoke. The credential stops working immediately; pair it again if needed |
+| Locked out by the sign-in rate limit | Wait 15 minutes. To clear it at once: `psql -d aether_x_dev -c "DELETE FROM rate_limit_attempts"` |
+| Changes are locked after a reload | Enter your password in the "Unlock changes" form (reading works without it) |
+| An action is stuck as running | It fails automatically 5 minutes after it started; it is never retried |
+| Monitoring must stop now | Dashboard → Emergency stop, or `curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop` |
+| Undo the Section 5 schema | `.venv/bin/alembic downgrade 0002` (drops the Section 5 tables and their data, including the audit log) |
+| Forgotten username | `.venv/bin/python -m aether_api.manage status` shows whether an owner exists; `psql -d aether_x_dev -c "SELECT username FROM owner_account"` shows the name |

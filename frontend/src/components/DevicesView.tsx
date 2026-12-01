@@ -5,6 +5,7 @@ import { formatBytes, formatDuration, formatPercent, formatUtc, metricText } fro
 import { useApi } from "@/lib/useApi";
 
 import { HostDetails } from "./HostDetails";
+import { RegisteredDevices } from "./RegisteredDevices";
 import { Badge, ErrorState, LoadingState, PageHeader } from "./ui";
 
 /** What AETHER X can do with a device today, and what is planned. Nothing here is a control. */
@@ -12,11 +13,13 @@ export const CAPABILITIES = [
   { name: "Live CPU and memory telemetry", detail: "Dashboard, via the local SSE stream", available: true },
   { name: "Saved telemetry history", detail: "PostgreSQL, recorded on request", available: true },
   { name: "C++ CPU benchmarks", detail: "Run through the local API; results shown on Benchmarks", available: true },
+  { name: "Device pairing and revocation", detail: "Signed-in owner; each device confirmed with a code", available: true },
+  { name: "Authorized actions", detail: "Allowlisted, audited; sensitive ones need your password", available: true },
   { name: "GPU telemetry", detail: "Planned for the NVIDIA PC", available: false },
-  { name: "Remote desktop", detail: "Requires authentication and authorization first", available: false },
+  { name: "Remote desktop", detail: "Planned; not part of the action allowlist", available: false },
   { name: "Game streaming", detail: "Planned", available: false },
-  { name: "Power management (sleep, wake, restart)", detail: "Requires authentication and authorization first", available: false },
-  { name: "iPhone access", detail: "Requires authentication; nothing is reachable from other devices yet", available: false },
+  { name: "Power management (wake, restart, shut down)", detail: "Planned; listed as unavailable actions", available: false },
+  { name: "iPhone access", detail: "Planned; the server only accepts connections from this machine", available: false },
 ] as const;
 
 export function DevicesView() {
@@ -28,7 +31,7 @@ export function DevicesView() {
     <>
       <PageHeader
         title="Devices"
-        description="Devices this AETHER X backend can see. Today that is only the machine it runs on."
+        description="The machine running AETHER X, and the devices you have paired with it."
         actions={<button type="button" className="button" onClick={() => { system.reload(); reading.reload(); }}>Refresh</button>}
       />
       <div className="stack">
@@ -90,7 +93,7 @@ export function DevicesView() {
           <div className="card-header">
             <div>
               <h2 id="capabilities-title">Capabilities</h2>
-              <p>Remote control features stay off until authentication and authorization exist.</p>
+              <p>Remote control features (power, desktop, gaming) are not built yet; nothing here controls a device.</p>
             </div>
           </div>
           <ul className="capabilities">
@@ -107,11 +110,13 @@ export function DevicesView() {
         </section>
 
         <section className="card" aria-labelledby="other-devices-title">
-          <div className="card-header"><h2 id="other-devices-title">Other devices</h2></div>
-          <p className="muted">
-            No other devices are registered. Adding devices (such as a Windows PC) needs authenticated
-            device registration, which is not built yet.
-          </p>
+          <div className="card-header">
+            <div>
+              <h2 id="other-devices-title">Other devices</h2>
+              <p>Devices you approved. Each holds its own credential, which you can revoke at any time.</p>
+            </div>
+          </div>
+          <RegisteredDevices />
         </section>
       </div>
     </>

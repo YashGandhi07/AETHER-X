@@ -4,11 +4,14 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 
-import { BenchmarkIcon, DashboardIcon, DevicesIcon, HistoryIcon, SettingsIcon } from "./Icons";
+import { useAuth } from "@/lib/auth";
+
+import { ActionsIcon, BenchmarkIcon, DashboardIcon, DevicesIcon, HistoryIcon, SettingsIcon } from "./Icons";
 
 export const NAV_ITEMS = [
   { href: "/", label: "Dashboard", short: "Dashboard", icon: DashboardIcon },
   { href: "/devices", label: "Devices", short: "Devices", icon: DevicesIcon },
+  { href: "/actions", label: "Actions", short: "Actions", icon: ActionsIcon },
   { href: "/benchmarks", label: "Benchmarks", short: "Benchmarks", icon: BenchmarkIcon },
   { href: "/telemetry", label: "Telemetry History", short: "History", icon: HistoryIcon },
   { href: "/settings", label: "Settings", short: "Settings", icon: SettingsIcon },
@@ -45,6 +48,32 @@ function Brand() {
   );
 }
 
+/** Sign-in state, shown in the sidebar (desktop) or the header (phones). */
+function Account({ compact }: { compact?: boolean }) {
+  const { state, session, logout } = useAuth();
+  if (state.status !== "ready") return null;
+  if (session) {
+    return compact ? (
+      <button type="button" className="button button-ghost button-small mobile-account" onClick={() => void logout()}>
+        Sign out
+      </button>
+    ) : (
+      <div className="account">
+        <span>Signed in as <strong>{session.username}</strong></span>
+        <button type="button" className="button button-ghost button-small" onClick={() => void logout()}>Sign out</button>
+      </div>
+    );
+  }
+  return compact ? (
+    <Link href="/login" className="mobile-account">Sign in</Link>
+  ) : (
+    <div className="account">
+      <span>{state.session.owner_initialized ? "Not signed in" : "No owner account yet"}</span>
+      <Link href="/login">{state.session.owner_initialized ? "Sign in" : "Set up"}</Link>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   return (
@@ -56,11 +85,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <NavList pathname={pathname} />
         </nav>
         <div className="sidebar-footer">
-          Local development only. The backend accepts requests from this machine only.
+          <Account />
+          <p>Local only. The backend accepts requests from this machine only.</p>
         </div>
       </aside>
       <header className="mobile-header">
         <Brand />
+        <Account compact />
       </header>
       <main id="main" className="main" tabIndex={-1}>
         {children}

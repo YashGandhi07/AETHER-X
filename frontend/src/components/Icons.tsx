@@ -19,6 +19,9 @@ export const DevicesIcon = () => (
 export const BenchmarkIcon = () => (
   <Icon><path d="M12 13l4-4" /><path d="M3.5 17a9 9 0 1117 0" /><circle cx="12" cy="13" r="1" /></Icon>
 );
+export const ActionsIcon = () => (
+  <Icon><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2" /></Icon>
+);
 export const HistoryIcon = () => (
   <Icon><path d="M3 3v6h6" /><path d="M3.5 13a8.5 8.5 0 102-6.5L3 9" /><path d="M12 8v4l3 2" /></Icon>
 );

@@ -1,7 +1,10 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 
+import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { formatBytes, formatDuration, formatInteger, formatPercent, formatTime, formatUtc } from "@/lib/format";
 import { useNow } from "@/lib/useNow";
 import { useTelemetryStream, type ChartPoint, type StreamState } from "@/lib/useTelemetryStream";
@@ -9,11 +12,14 @@ import { useTelemetryStream, type ChartPoint, type StreamState } from "@/lib/use
 import { LineChart } from "./LineChart";
 import { MetricCard } from "./MetricCard";
 import { StreamIndicator } from "./StreamIndicator";
+import { UnlockChanges } from "./UnlockChanges";
 import { Badge, BACKEND_START_COMMAND, EmptyState, PageHeader } from "./ui";
 
 const RESUME_COMMAND = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume";
 
-function StatusMessage({ state, interval, error }: { state: StreamState; interval: number | null; error: string | null }) {
+function StatusMessage({ state, interval, error, signedIn }: {
+  state: StreamState; interval: number | null; error: string | null; signedIn: boolean;
+}) {
   switch (state) {
     case "connecting":
       return <p className="muted">Connecting to the live telemetry stream…</p>;
@@ -34,6 +40,14 @@ function StatusMessage({ state, interval, error }: { state: StreamState; interva
         </div>
       );
     case "stopped":
+      if (signedIn) {
+        return (
+          <p className="muted">
+            The backend&apos;s emergency stop is in effect, so no readings are taken. It is never lifted
+            automatically; resume monitoring when you are ready.
+          </p>
+        );
+      }
       return (
         <div className="muted">
           <p>
@@ -50,7 +64,50 @@ function StatusMessage({ state, interval, error }: { state: StreamState; interva
   }
 }
 
+/**
+ * Emergency stop and resume for the signed-in owner. Stopping is one click on
+ * purpose (it only stops sampling); resuming is never automatic.
+ */
+function MonitoringControls({ stopped, onChanged }: { stopped: boolean; onChanged: () => void }) {
+  const { session, expire } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (!session) return null;
+  if (!session.csrf_token) return <UnlockChanges what={stopped ? "resume monitoring" : "use the emergency stop"} />;
+  const csrf = session.csrf_token;
+
+  async function run(task: (token: string) => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    try {
+      await task(csrf);
+      onChanged();
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) expire();
+      setError(err instanceof ApiError ? err.message : "The request failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <span className="row">
+      {stopped ? (
+        <button type="button" className="button button-primary" disabled={busy} onClick={() => void run(api.resumeTelemetry)}>
+          Resume monitoring
+        </button>
+      ) : (
+        <button type="button" className="button button-danger" disabled={busy} onClick={() => void run(api.stopTelemetry)}>
+          Emergency stop
+        </button>
+      )}
+      {error && <span role="alert" className="form-error">{error}</span>}
+    </span>
+  );
+}
+
 export function LiveDashboard() {
+  const { session } = useAuth();
   const stream = useTelemetryStream();
   const now = useNow();
   const { latest, points, state, status } = stream;
@@ -85,7 +142,8 @@ export function LiveDashboard() {
       <div className="stack">
         <section className="card status-panel" aria-label="Monitoring status">
           <Badge tone="accent">Live data</Badge>
-          <StatusMessage state={state} interval={interval} error={stream.lastError} />
+          <StatusMessage state={state} interval={interval} error={stream.lastError} signedIn={!!session} />
+          {state !== "offline" && <MonitoringControls stopped={state === "stopped"} onChanged={stream.retry} />}
           {latest && (
             <span className="faint">
               Last reading {formatUtc(latest.collected_at_utc)}

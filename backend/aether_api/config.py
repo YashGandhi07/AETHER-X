@@ -12,6 +12,15 @@
                                twice this are reported as stale
     AETHER_TELEMETRY_STREAM_MAX_CLIENTS  open telemetry streams allowed at
                                once (default 4, allowed 1-16)
+    AETHER_SESSION_IDLE_TIMEOUT_S      owner session ends after this much
+                               inactivity (default 7200 = 2 h, allowed 300-86400)
+    AETHER_SESSION_MAX_AGE_S   owner session ends this long after sign-in,
+                               however active (default 43200 = 12 h, allowed
+                               3600-604800)
+    AETHER_SESSION_COOKIE_SECURE  1/0: mark the session cookie Secure (HTTPS
+                               only). Default 0, because local development is
+                               plain http on 127.0.0.1; must be 1 whenever the
+                               API is served over HTTPS.
 
 Invalid values fail fast with ConfigurationError instead of starting a
 misconfigured service.
@@ -53,6 +62,9 @@ class Settings:
     telemetry_interval_s: float = 2.0
     # Clients share one sampler, so this bounds sockets and queues, not CPU.
     telemetry_stream_max_clients: int = 4
+    session_idle_timeout_s: int = 7200
+    session_max_age_s: int = 43200
+    session_cookie_secure: bool = False
 
     def __post_init__(self) -> None:
         for origin in self.cors_origins:
@@ -76,6 +88,14 @@ class Settings:
             raise ConfigurationError(
                 f"telemetry stream client limit must be in [1, {MAX_TELEMETRY_STREAM_CLIENTS}], "
                 f"got {self.telemetry_stream_max_clients}")
+        if not 300 <= self.session_idle_timeout_s <= 86400:
+            raise ConfigurationError(
+                f"session idle timeout must be in [300, 86400] s, got {self.session_idle_timeout_s}")
+        if not 3600 <= self.session_max_age_s <= 604800:
+            raise ConfigurationError(
+                f"session max age must be in [3600, 604800] s, got {self.session_max_age_s}")
+        if self.session_idle_timeout_s > self.session_max_age_s:
+            raise ConfigurationError("session idle timeout cannot exceed the session max age")
 
     @property
     def telemetry_stale_after_s(self) -> float:
@@ -117,4 +137,16 @@ class Settings:
             except ValueError:
                 raise ConfigurationError(
                     f"AETHER_TELEMETRY_STREAM_MAX_CLIENTS is not an integer: {clients!r}") from None
+        for key, attr in (("AETHER_SESSION_IDLE_TIMEOUT_S", "session_idle_timeout_s"),
+                          ("AETHER_SESSION_MAX_AGE_S", "session_max_age_s")):
+            if (raw := environ.get(key)) is not None:
+                try:
+                    values[attr] = int(raw)
+                except ValueError:
+                    raise ConfigurationError(f"{key} is not an integer: {raw!r}") from None
+        if (secure := environ.get("AETHER_SESSION_COOKIE_SECURE")) is not None:
+            flag = secure.strip().lower()
+            if flag not in {"1", "0", "true", "false"}:
+                raise ConfigurationError(f"AETHER_SESSION_COOKIE_SECURE must be 1/0/true/false, got {secure!r}")
+            values["session_cookie_secure"] = flag in {"1", "true"}
         return cls(**values)  # type: ignore[arg-type]

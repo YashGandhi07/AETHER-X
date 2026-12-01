@@ -1,13 +1,79 @@
 "use client";
 
-import { api } from "@/lib/api";
+import Link from "next/link";
+import { useState } from "react";
+
+import { api, ApiError } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { API_BASE_URL } from "@/lib/config";
+import { formatUtc } from "@/lib/format";
 import { useApi } from "@/lib/useApi";
 
 import { Badge, ErrorState, LoadingState, PageHeader } from "./ui";
+import { UnlockChanges } from "./UnlockChanges";
 
 const STOP = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop";
 const RESUME = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume";
+
+/** The owner's session: when it ends, sign out, and sign out everywhere (after a confirmation). */
+function AccountCard() {
+  const { state, session, logout, expire } = useAuth();
+  const [confirming, setConfirming] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  async function signOutEverywhere() {
+    if (!session?.csrf_token) return;
+    try {
+      const { sessions_ended } = await api.revokeAllSessions(session.csrf_token);
+      setMessage(`${sessions_ended} session(s) ended.`);
+      expire();
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : "The request failed.");
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  return (
+    <section className="card" aria-labelledby="account-title">
+      <div className="card-header"><h2 id="account-title">Account</h2></div>
+      {state.status === "loading" && <LoadingState rows={2} />}
+      {state.status === "error" && <ErrorState error={state.error} />}
+      {state.status === "ready" && !session && (
+        <div className="stack">
+          <p className="muted">{state.session.owner_initialized ? "Not signed in." : "No owner account exists yet."}</p>
+          <Link href="/login" className="button">{state.session.owner_initialized ? "Sign in" : "Set up"}</Link>
+        </div>
+      )}
+      {session && (
+        <div className="stack">
+          <dl className="details">
+            <dt>Owner</dt>
+            <dd>{session.username}</dd>
+            <dt>Session ends</dt>
+            <dd>{session.expires_at_utc ? formatUtc(session.expires_at_utc) : "–"} <span className="faint">(2 h after last use)</span></dd>
+            <dt>At the latest</dt>
+            <dd>{session.absolute_expires_at_utc ? formatUtc(session.absolute_expires_at_utc) : "–"}</dd>
+          </dl>
+          <div className="row">
+            <button type="button" className="button" onClick={() => void logout()}>Sign out</button>
+            {!session.csrf_token ? null : confirming ? (
+              <span className="row" role="group" aria-label="Confirm signing out everywhere">
+                <span>End every session, including this one?</span>
+                <button type="button" className="button button-danger button-small" onClick={() => void signOutEverywhere()}>Sign out everywhere</button>
+                <button type="button" className="button button-ghost button-small" onClick={() => setConfirming(false)}>Keep</button>
+              </span>
+            ) : (
+              <button type="button" className="button button-ghost" onClick={() => setConfirming(true)}>Sign out everywhere…</button>
+            )}
+          </div>
+          {!session.csrf_token && <UnlockChanges what="sign out everywhere" />}
+        </div>
+      )}
+      {message && <p role="status" className="muted">{message}</p>}
+    </section>
+  );
+}
 
 export function SettingsView() {
   const health = useApi((signal) => api.health(signal), "health");
@@ -21,6 +87,8 @@ export function SettingsView() {
         actions={<button type="button" className="button" onClick={() => { health.reload(); stream.reload(); }}>Refresh</button>}
       />
       <div className="grid grid-2">
+        <AccountCard />
+
         <section className="card" aria-labelledby="backend-title">
           <div className="card-header"><h2 id="backend-title">Backend</h2></div>
           {health.status === "loading" && <LoadingState />}
@@ -66,9 +134,8 @@ export function SettingsView() {
         <section className="card" aria-labelledby="stop-title">
           <div className="card-header"><h2 id="stop-title">Emergency stop</h2></div>
           <p className="muted">
-            Ends every live stream, interrupts any recording and refuses new readings until resumed. The backend
-            accepts it only from a terminal on this machine (the API allows browsers to read, not to change state,
-            until authentication exists), so it is not a button here.
+            Ends every live stream, interrupts any recording and refuses new readings until resumed. Signed in, use
+            the buttons on the Dashboard. From a terminal on this machine it always works, signed in or not:
           </p>
           <pre className="mono" style={{ whiteSpace: "pre-wrap" }}>{`${STOP}\n${RESUME}`}</pre>
         </section>
@@ -78,7 +145,9 @@ export function SettingsView() {
           <ul className="muted" style={{ margin: 0, paddingLeft: 18 }}>
             <li>The backend answers only requests from this machine and from the dashboard&apos;s own origin.</li>
             <li>The dashboard server listens on 127.0.0.1 only; it is not reachable from other devices.</li>
-            <li>The dashboard only reads data. It cannot run benchmarks, record telemetry or change any hardware setting.</li>
+            <li>Signed out, the dashboard only reads. Signed in, it can stop or resume monitoring and pair or revoke devices; every change needs your session and its CSRF token.</li>
+            <li>Device actions are limited to an allowlist and recorded in an append-only audit log; nothing runs arbitrary commands.</li>
+            <li>The dashboard cannot run benchmarks or change any hardware setting.</li>
             <li>Telemetry reads operating-system counters; nothing changes clocks, power limits or firmware.</li>
           </ul>
         </section>

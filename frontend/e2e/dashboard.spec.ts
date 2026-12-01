@@ -67,8 +67,9 @@ test("keyboard users can skip to the content", async ({ page, isMobile }) => {
 });
 
 test("no page scrolls sideways", async ({ page }) => {
-  await fakeBackend(page);
-  for (const path of ["/", "/devices", "/benchmarks", `/benchmarks/${FIXTURE_EXPERIMENT_ID}`, "/telemetry", "/settings"]) {
+  await fakeBackend(page, { signedIn: true });
+  for (const path of ["/", "/devices", "/actions", "/login", "/benchmarks", `/benchmarks/${FIXTURE_EXPERIMENT_ID}`,
+    "/telemetry", "/settings"]) {
     await page.goto(path);
     await page.waitForLoadState("networkidle").catch(() => undefined);
     // Compare with the device width: mobile emulation widens window.innerWidth to fit overflowing content.
@@ -76,4 +77,72 @@ test("no page scrolls sideways", async ({ page }) => {
     const contentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
     expect(contentWidth, path).toBeLessThanOrEqual(deviceWidth);
   }
+});
+
+test("owner signs in, sees registered devices and creates a pairing code", async ({ page, isMobile }) => {
+  await fakeBackend(page);
+  await page.goto("/devices");
+  await expect(page.getByRole("heading", { name: "Sign in to manage devices" })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/login?next=/devices");
+
+  await page.getByLabel("Username").fill("fixture_owner");
+  await page.getByLabel("Password").fill("wrong");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  // Scoped to main: Next.js's route announcer is also role="alert".
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText("The username or password is incorrect.");
+
+  await page.getByLabel("Password").fill("TEST_FIXTURE password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL("/devices");
+  await expect(page.getByRole("heading", { name: "TEST_FIXTURE desktop" })).toBeVisible();
+  const offline = page.getByRole("listitem").filter({ has: page.getByRole("heading", { name: "TEST_FIXTURE offline PC" }) });
+  await expect(offline).toContainText("Power state unknown");
+
+  await page.getByLabel("Device name").fill("TEST_FIXTURE new");
+  await page.getByRole("button", { name: "Create pairing code" }).click();
+  await expect(page.getByText("ABCD-EFGH-JKMN")).toBeVisible();
+
+  if (!isMobile) await expect(page.getByText("Signed in as")).toContainText("fixture_owner");
+  await page.getByRole("button", { name: "Sign out" }).first().click();
+  await expect(page.getByRole("heading", { name: "Sign in to manage devices" })).toBeVisible();
+});
+
+test("login page explains a missing owner account", async ({ page }) => {
+  await fakeBackend(page, { ownerInitialized: false });
+  await page.goto("/login");
+  const main = page.getByRole("main");
+  await expect(main.getByText("No owner account yet")).toBeVisible();
+  await expect(main.getByText(/manage create-owner/)).toBeVisible();
+  await expect(main.getByLabel("Password")).toHaveCount(0);
+});
+
+test("actions page is read-only and lists unavailable types", async ({ page }) => {
+  await fakeBackend(page, { signedIn: true });
+  await page.goto("/actions");
+  await expect(page.locator(".badge", { hasText: "Awaiting approval" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Shut the device down" })).toContainText("Coming later");
+  await expect(page.getByRole("button", { name: /approve|reject|cancel/i })).toHaveCount(0);
+});
+
+test("after a reload, changes need the password again", async ({ page }) => {
+  await fakeBackend(page);
+  await page.goto("/login?next=/devices");
+  await page.getByLabel("Username").fill("fixture_owner");
+  await page.getByLabel("Password").fill("TEST_FIXTURE password");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "TEST_FIXTURE desktop" })).toBeVisible();   // reading still works
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toHaveCount(0);
+  const unlock = page.getByRole("form", { name: "Unlock changes" });
+  await unlock.getByLabel(/Password/).fill("wrong");
+  await unlock.getByRole("button", { name: "Unlock changes" }).click();
+  await expect(unlock.getByRole("alert")).toHaveText("The password is incorrect.");
+  await unlock.getByLabel(/Password/).fill("TEST_FIXTURE password");
+  await unlock.getByRole("button", { name: "Unlock changes" }).click();
+  await expect(page.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+  // The token is kept in memory only.
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }) + document.cookie)).not.toContain("TEST_FIXTURE-csrf");
 });

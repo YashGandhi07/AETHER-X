@@ -170,6 +170,14 @@ Logs are JSON lines on stderr (`aether.api.access` has one entry per request
 with `request_id`, `method`, `path` (no query string), `status` and
 `duration_ms`).
 
+## Accounts, devices and actions
+
+Owner sign-in, device pairing and the authorized action framework are
+described, with their threat model and recovery procedures, in
+[`SECURITY.md`](SECURITY.md). Create the owner account with
+`.venv/bin/python -m aether_api.manage create-owner --username <name>`; there
+is no default account.
+
 ## PostgreSQL connection (`aether_api/database.py`)
 
 The API holds one lazily connected SQLAlchemy engine (psycopg 3 driver). It is

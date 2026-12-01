@@ -1,13 +1,17 @@
 # Runtime dependencies for the AETHER X API, fully pinned (direct + transitive)
 # for reproducible installs. Direct dependencies: fastapi, uvicorn, SQLAlchemy,
 # alembic (schema migrations), psycopg[binary] (psycopg-binary bundles libpq, so no system PostgreSQL client
-# library is needed), psutil (hardware telemetry; no dependencies of its own).
+# library is needed), psutil (hardware telemetry; no dependencies of its own),
+# argon2-cffi (owner password hashing; Argon2id via the reference C library).
 # Resolved with Python 3.14 on 2026-11-11; database packages added 2026-11-12/13,
-# psutil 2026-11-13.
+# psutil 2026-11-13, argon2-cffi 2026-11-30.
 alembic==1.20.1
 annotated-doc==0.0.6
 annotated-types==0.8.0
 anyio==4.16.0
+argon2-cffi-bindings==26.2.0
+argon2-cffi==25.1.0
+cffi==2.1.1
 click==8.5.1
 fastapi==0.162.4
 h11==0.16.0
@@ -15,9 +19,10 @@ idna==3.20
 Mako==1.4.3
 MarkupSafe==3.0.4
 opentelemetry-api==1.45.2
-psycopg==3.3.9
-psycopg-binary==3.3.9
 psutil==7.2.2
+psycopg-binary==3.3.9
+psycopg==3.3.9
+pycparser==3.12
 pydantic==2.14.3
 pydantic_core==2.50.4
 SQLAlchemy==2.1.8

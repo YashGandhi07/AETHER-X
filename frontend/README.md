@@ -53,11 +53,26 @@ reporting for your user account (CI sets `NEXT_TELEMETRY_DISABLED=1`).
 * **No background sampling.** The stream (and so the backend's shared
   sampler) is open only while the dashboard is on screen and not paused.
   Leaving the page or pressing "Pause live updates" closes it.
-* **Only working controls.** The backend allows browsers GET requests only
-  (no authentication yet), so the dashboard cannot run benchmarks, record
-  telemetry or trigger the emergency stop; those are shown as commands.
-  Remote desktop, game streaming, power management, GPU telemetry and iPhone
-  access are listed as "Coming later" with no buttons.
+* **Signing in.** `/login` signs the owner in (create the account first with
+  `python -m aether_api.manage create-owner`; there is no default one). The
+  session is an HttpOnly cookie the page never sees. The CSRF token comes only
+  from sign-in or "Unlock changes" (both need the password), is kept in page
+  memory only and is sent as `X-CSRF-Token` on every write. After a reload
+  the dashboard still reads everything; changes ask for the password once.
+  Open the dashboard at `http://127.0.0.1:3000`: from `localhost:3000` the
+  API's cookie is cross-site and sign-in does not stick.
+* **Only working controls.** Signed out, the dashboard only reads. Signed in,
+  it offers what the backend authorizes: the emergency stop and resume,
+  device pairing (with the code the device displays), revocation (after a
+  confirmation) and sign out. The Actions page is read-only. Benchmarks and
+  recordings are still started from the command line. Remote desktop, game
+  streaming, power management, GPU telemetry and iPhone access are listed as
+  "Coming later" with no buttons.
+* **Device status.** Online means an authenticated contact in the last 90 s.
+  Offline is explained as "no recent contact; power state unknown", never as
+  "off". What a device reports about itself is labelled "not verified". While
+  a pairing code waits for its device, the page checks for the claim every
+  5 s (a database read, no hardware sampling).
 
 ## Security
 
@@ -65,6 +80,9 @@ reporting for your user account (CI sets `NEXT_TELEMETRY_DISABLED=1`).
 * The browser calls the backend directly (no Next.js proxy), so the backend's
   localhost and `Origin` checks still apply to every request. A proxy would
   make every request look local.
+* Requests include credentials (the session cookie) only towards the API
+  origin, which allows exactly the configured dashboard origins. See
+  [`backend/SECURITY.md`](../backend/SECURITY.md) for the full model.
 * `NEXT_PUBLIC_AETHER_API_URL` (default `http://127.0.0.1:8000`, see
   `.env.example`) must stay a loopback address.
 * Response headers: a Content-Security-Policy that allows connections only to

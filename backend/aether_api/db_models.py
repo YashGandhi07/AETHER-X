@@ -26,13 +26,16 @@ from typing import Any, Optional
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Double,
     Enum,
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -337,4 +340,295 @@ class TelemetrySample(Base):
         CheckConstraint(" AND ".join(f"(({column} IS NULL) = (unavailable_reasons ? '{metric}'))"
                                      for metric, column in TELEMETRY_METRIC_COLUMNS.items()),
                         name="unavailable_iff_reason"),
+    )
+
+
+# =====================================================================
+# Accounts, devices and actions (Section 5). Secrets are never stored:
+# only SHA-256 digests of random tokens and an Argon2id password hash.
+# =====================================================================
+
+
+def _one_of(column: str, values: Any) -> str:
+    return f"{column} IN ({', '.join(repr(str(v)) for v in values)})"
+
+
+def _digest_or_null(column: str) -> str:
+    return f"{column} IS NULL OR octet_length({column}) = 32"
+
+
+class OwnerAccount(Base):
+    """The single owner of this installation. Created only by the explicit
+    ``python -m aether_api.manage create-owner`` command; never by default."""
+
+    __tablename__ = "owner_account"
+
+    # Always 1: the CHECK makes a second owner row impossible.
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, server_default=text("1"))
+    username: Mapped[str] = mapped_column(Text, unique=True)
+    password_hash: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    password_changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        CheckConstraint("id = 1", name="single_owner"),
+        CheckConstraint("username ~ '^[a-z][a-z0-9_.-]{2,31}$'", name="username_format"),
+        CheckConstraint("left(password_hash, 10) = '$argon2id$'", name="password_hash_is_argon2id"),
+    )
+
+
+class AuthSession(Base):
+    """A browser session of the owner. The cookie holds a random token; this
+    row holds its SHA-256 digest, so a database leak reveals no usable session.
+    The CSRF token is derived from the session token (see aether_api.auth), so
+    it needs no column of its own."""
+
+    __tablename__ = "auth_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid())
+    owner_id: Mapped[int] = mapped_column(ForeignKey("owner_account.id", ondelete="CASCADE"))
+    token_digest: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # absolute limit
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_reason: Mapped[Optional[str]] = mapped_column(Text)
+
+    __table_args__ = (
+        CheckConstraint("octet_length(token_digest) = 32", name="token_digest_length"),
+        CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        CheckConstraint("last_seen_at >= created_at", name="seen_after_created"),
+        CheckConstraint("(revoked_at IS NULL) = (revoked_reason IS NULL)", name="revoked_has_reason"),
+        Index(None, "owner_id", "expires_at"),
+    )
+
+
+class DeviceState(enum.StrEnum):
+    """Registration state, stored. Connectivity (online/offline) is derived
+    from ``last_seen_at`` and is never stored or used to infer power state."""
+
+    PENDING = "pending"     # claimed a pairing code; waiting for the owner's approval
+    PAIRED = "paired"       # approved; its credential is accepted
+    REVOKED = "revoked"     # credential destroyed; kept for the audit trail
+
+
+DEVICE_PLATFORMS = ("macos", "windows", "linux")
+
+
+class Device(Base):
+    """A device the owner approved (or is about to). ``id`` is random and is
+    the only identifier exposed; no hardware identifier is stored."""
+
+    __tablename__ = "devices"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid())
+    name: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, server_default=DeviceState.PENDING.value)
+    # SHA-256 of the device's bearer secret; destroyed (NULL) on revocation.
+    credential_digest: Mapped[Optional[bytes]] = mapped_column(LargeBinary, unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    paired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    revoked_reason: Mapped[Optional[str]] = mapped_column(Text)
+    # Last contact authenticated with the device credential (server clock).
+    last_seen_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # What the device last said about itself: reported, not verified.
+    last_report: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)
+    last_report_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(_one_of("state", DeviceState), name="state_valid"),
+        CheckConstraint(_one_of("platform", DEVICE_PLATFORMS), name="platform_valid"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 64", name="name_length"),
+        CheckConstraint(_digest_or_null("credential_digest"), name="credential_digest_length"),
+        CheckConstraint(
+            "(state = 'pending' AND credential_digest IS NOT NULL AND paired_at IS NULL AND revoked_at IS NULL)"
+            " OR (state = 'paired' AND credential_digest IS NOT NULL AND paired_at IS NOT NULL"
+            "     AND revoked_at IS NULL)"
+            " OR (state = 'revoked' AND credential_digest IS NULL AND revoked_at IS NOT NULL"
+            "     AND revoked_reason IS NOT NULL)",
+            name="state_consistent"),
+        CheckConstraint("last_report IS NULL OR jsonb_typeof(last_report) = 'object'",
+                        name="last_report_is_object"),
+        CheckConstraint("(last_report IS NULL) = (last_report_at IS NULL)", name="report_has_time"),
+        Index(None, "state", "created_at"),
+    )
+
+
+class PairingState(enum.StrEnum):
+    AWAITING_DEVICE = "awaiting_device"       # code issued, not used yet
+    AWAITING_APPROVAL = "awaiting_approval"   # a device used the code; owner must confirm
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+
+
+class DevicePairing(Base):
+    """One single-use pairing code and its outcome."""
+
+    __tablename__ = "device_pairings"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid())
+    code_digest: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    name: Mapped[str] = mapped_column(Text)
+    platform: Mapped[str] = mapped_column(Text)
+    state: Mapped[str] = mapped_column(Text, server_default=PairingState.AWAITING_DEVICE.value)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    code_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    device_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("devices.id", ondelete="RESTRICT"), unique=True)
+    # The code the device shows; the owner types it to approve.
+    confirmation_digest: Mapped[Optional[bytes]] = mapped_column(LargeBinary)
+    approval_expires_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    failed_confirmations: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(_one_of("state", PairingState), name="state_valid"),
+        CheckConstraint(_one_of("platform", DEVICE_PLATFORMS), name="platform_valid"),
+        CheckConstraint("char_length(name) BETWEEN 1 AND 64", name="name_length"),
+        CheckConstraint("octet_length(code_digest) = 32", name="code_digest_length"),
+        CheckConstraint(_digest_or_null("confirmation_digest"), name="confirmation_digest_length"),
+        CheckConstraint("code_expires_at > created_at", name="code_expires_after_created"),
+        CheckConstraint("failed_confirmations BETWEEN 0 AND 5", name="failed_confirmations_range"),
+        # Claimed exactly when a device, a confirmation code and an approval deadline exist.
+        CheckConstraint(
+            "(claimed_at IS NULL) = (device_id IS NULL) AND (claimed_at IS NULL) = (confirmation_digest IS NULL)"
+            " AND (claimed_at IS NULL) = (approval_expires_at IS NULL)",
+            name="claim_fields_together"),
+        CheckConstraint("state NOT IN ('awaiting_approval', 'approved') OR claimed_at IS NOT NULL",
+                        name="approval_needs_claim"),
+        CheckConstraint("state <> 'awaiting_device' OR claimed_at IS NULL", name="unclaimed_has_no_claim"),
+        CheckConstraint("(state IN ('awaiting_device', 'awaiting_approval')) = (decided_at IS NULL)",
+                        name="decided_iff_final"),
+        Index(None, "state", "created_at"),
+    )
+
+
+class ActionState(enum.StrEnum):
+    REQUESTED = "requested"
+    AWAITING_APPROVAL = "awaiting_approval"
+    APPROVED = "approved"              # queued for the device
+    REJECTED = "rejected"
+    RUNNING = "running"                # the device took it
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    EXPIRED = "expired"
+
+
+# Every action type the database accepts. aether_api.actions defines each
+# one's payload, sensitivity and scope, and checks it matches this list.
+IMPLEMENTED_ACTION_TYPES = ("device.ping", "telemetry.report", "monitoring.pause")
+
+
+class DeviceAction(Base):
+    """One requested operation on one device, from request to outcome."""
+
+    __tablename__ = "device_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid())
+    device_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    action_type: Mapped[str] = mapped_column(Text)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    sensitive: Mapped[bool] = mapped_column(Boolean)
+    state: Mapped[str] = mapped_column(Text, server_default=ActionState.REQUESTED.value)
+    requested_by: Mapped[str] = mapped_column(Text)          # "owner:<username>"
+    idempotency_key: Mapped[str] = mapped_column(Text)
+    request_digest: Mapped[bytes] = mapped_column(LargeBinary)  # type + device + payload
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # must start before this
+    decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    decided_by: Mapped[Optional[str]] = mapped_column(Text)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    run_deadline_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    result: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)
+    error_code: Mapped[Optional[str]] = mapped_column(Text)
+
+    __table_args__ = (
+        UniqueConstraint("requested_by", "idempotency_key", name="uq_device_actions_idempotency"),
+        CheckConstraint(_one_of("state", ActionState), name="state_valid"),
+        CheckConstraint(_one_of("action_type", IMPLEMENTED_ACTION_TYPES), name="action_type_allowed"),
+        CheckConstraint("jsonb_typeof(payload) = 'object'", name="payload_is_object"),
+        CheckConstraint("octet_length(payload::text) <= 4096", name="payload_bounded"),
+        CheckConstraint("idempotency_key ~ '^[A-Za-z0-9_-]{16,64}$'", name="idempotency_key_format"),
+        CheckConstraint("octet_length(request_digest) = 32", name="request_digest_length"),
+        CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        CheckConstraint("(started_at IS NOT NULL) = (state IN ('running', 'succeeded', 'failed'))",
+                        name="started_iff_taken"),
+        CheckConstraint("(started_at IS NULL) = (run_deadline_at IS NULL)", name="deadline_with_start"),
+        CheckConstraint("(finished_at IS NOT NULL) = "
+                        "(state IN ('succeeded', 'failed', 'rejected', 'cancelled', 'expired'))",
+                        name="finished_iff_terminal"),
+        CheckConstraint("finished_at IS NULL OR started_at IS NULL OR finished_at >= started_at",
+                        name="finished_after_started"),
+        CheckConstraint("(decided_at IS NULL) = (decided_by IS NULL)", name="decided_by_with_time"),
+        CheckConstraint("(state = 'failed') = (error_code IS NOT NULL)", name="error_code_iff_failed"),
+        CheckConstraint("state <> 'succeeded' OR result IS NOT NULL", name="succeeded_has_result"),
+        CheckConstraint("result IS NULL OR (jsonb_typeof(result) = 'object' "
+                        "AND octet_length(result::text) <= 16384)", name="result_bounded"),
+        CheckConstraint("sensitive OR state <> 'awaiting_approval'", name="only_sensitive_await_approval"),
+        Index(None, "device_id", "state", "created_at"),
+        Index(None, "created_at"),
+    )
+
+
+AUDIT_ACTOR_TYPES = ("owner", "device", "system", "anonymous")
+
+
+class AuditEvent(Base):
+    """Append-only record of security-relevant events. A trigger created by
+    the migration rejects UPDATE and DELETE. Details never hold secrets."""
+
+    __tablename__ = "audit_events"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    actor_type: Mapped[str] = mapped_column(Text)
+    actor_id: Mapped[Optional[str]] = mapped_column(Text)
+    event: Mapped[str] = mapped_column(Text)
+    outcome: Mapped[str] = mapped_column(Text)
+    device_id: Mapped[Optional[uuid.UUID]] = mapped_column(ForeignKey("devices.id", ondelete="RESTRICT"))
+    action_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("device_actions.id", ondelete="RESTRICT"))
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+
+    __table_args__ = (
+        CheckConstraint(_one_of("actor_type", AUDIT_ACTOR_TYPES), name="actor_type_valid"),
+        CheckConstraint(_one_of("outcome", ("success", "denied", "failure")), name="outcome_valid"),
+        CheckConstraint("event ~ '^[a-z_]+(\\.[a-z_]+)+$'", name="event_format"),
+        CheckConstraint("jsonb_typeof(details) = 'object' AND octet_length(details::text) <= 4096",
+                        name="details_bounded"),
+        Index(None, "occurred_at"),
+        Index(None, "action_id"),
+        Index(None, "device_id", "occurred_at"),
+    )
+
+
+class RateLimitAttempt(Base):
+    """One reserved guess (sign-in password or pairing code) for the
+    persistent rate limiter. Rows of successful attempts are deleted; the
+    rest age out and are pruned after a day. ``key`` is "global" or
+    "client:<loopback address>"; no usernames, passwords or codes."""
+
+    __tablename__ = "rate_limit_attempts"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    scope: Mapped[str] = mapped_column(Text)
+    key: Mapped[str] = mapped_column(Text)
+    attempted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(_one_of("scope", ("login", "pairing_claim")), name="scope_valid"),
+        CheckConstraint("char_length(key) BETWEEN 1 AND 80", name="key_length"),
+        Index(None, "scope", "key", "attempted_at"),
+        Index(None, "attempted_at"),
     )

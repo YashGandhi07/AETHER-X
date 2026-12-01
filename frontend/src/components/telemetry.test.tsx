@@ -4,6 +4,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { renderWithAuth } from "@/test/auth";
 import { FakeEventSource, mockFetch } from "@/test/fakes";
 import { liveReading, savedReading, streamStatus, telemetryHistory, unavailableMetric } from "@/test/fixtures";
 
@@ -62,7 +63,7 @@ describe("LineChart", () => {
 describe("Dashboard", () => {
   it("shows live readings, the monitoring status and the chart", async () => {
     mockFetch(() => ({ body: streamStatus() }));
-    render(<LiveDashboard />);
+    renderWithAuth(<LiveDashboard />);
     expect(screen.getByText("No readings yet")).toBeInTheDocument();
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
 
@@ -81,7 +82,7 @@ describe("Dashboard", () => {
 
   it("shows an unavailable sensor as unavailable", async () => {
     mockFetch(() => ({ body: streamStatus() }));
-    render(<LiveDashboard />);
+    renderWithAuth(<LiveDashboard />);
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     const reading = liveReading();
     reading.memory.available = unavailableMetric("bytes", "TEST_FIXTURE: not reported");
@@ -93,7 +94,7 @@ describe("Dashboard", () => {
 
   it("explains the emergency stop and does not connect", async () => {
     mockFetch(() => ({ body: streamStatus({ stopped: true }) }));
-    render(<LiveDashboard />);
+    renderWithAuth(<LiveDashboard />);
     expect(await screen.findByText("Monitoring stopped")).toBeInTheDocument();
     expect(screen.getByText(/telemetry\/resume/)).toBeInTheDocument();
     expect(FakeEventSource.instances).toHaveLength(0);
@@ -102,14 +103,14 @@ describe("Dashboard", () => {
 
   it("explains an unreachable backend", async () => {
     mockFetch(() => "network-error");
-    render(<LiveDashboard />);
+    renderWithAuth(<LiveDashboard />);
     expect(await screen.findByText("Backend offline")).toBeInTheDocument();
     expect(screen.getByText(/uvicorn aether_api\.main:app/)).toBeInTheDocument();
   });
 
   it("pausing closes the stream", async () => {
     mockFetch(() => ({ body: streamStatus() }));
-    render(<LiveDashboard />);
+    renderWithAuth(<LiveDashboard />);
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
     await userEvent.click(screen.getByRole("button", { name: "Pause live updates" }));
     expect(FakeEventSource.latest().readyState).toBe(FakeEventSource.CLOSED);

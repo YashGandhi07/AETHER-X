@@ -169,3 +169,117 @@ export interface BenchmarkExperiment {
 export interface ApiErrorBody {
   error: { code: string; message: string; request_id?: string };
 }
+
+// ---------- accounts, devices and actions (backend/aether_api/account_models.py) ----------
+
+export interface Session {
+  owner_initialized: boolean;
+  authenticated: boolean;
+  username: string | null;
+  expires_at_utc: string | null;
+  absolute_expires_at_utc: string | null;
+  csrf_token: string | null;
+}
+
+export type Platform = "macos" | "windows" | "linux";
+
+export interface Pairing {
+  id: string;
+  name: string;
+  platform: Platform;
+  state: "awaiting_device" | "awaiting_approval" | "approved" | "rejected" | "expired" | "cancelled";
+  created_at_utc: string;
+  code_expires_at_utc: string;
+  claimed_at_utc: string | null;
+  approval_expires_at_utc: string | null;
+  confirmation_attempts_left: number;
+  device_id: string | null;
+}
+
+export interface PairingCreated {
+  pairing: Pairing;
+  pairing_code: string;
+}
+
+export interface RegisteredDevice {
+  id: string;
+  name: string;
+  platform: Platform;
+  registration: "pending" | "paired" | "revoked";
+  /** online/offline are derived from authenticated contact; offline never means "powered off". */
+  status: "pending" | "online" | "offline" | "revoked";
+  connectivity: {
+    status: "online" | "offline" | "not_applicable";
+    last_verified_contact_utc: string | null;
+    window_s: number;
+  };
+  /** What the device last said about itself: reported, not verified. */
+  last_reported: {
+    reported_at_utc: string;
+    agent_version?: string | null;
+    uptime_s?: number | null;
+    monitoring?: "active" | "paused" | null;
+  } | null;
+  created_at_utc: string;
+  paired_at_utc: string | null;
+  revoked_at_utc: string | null;
+  revoked_reason: string | null;
+}
+
+export type ActionState =
+  | "requested" | "awaiting_approval" | "approved" | "rejected" | "running"
+  | "succeeded" | "failed" | "cancelled" | "expired";
+
+export interface Action {
+  id: string;
+  device_id: string;
+  type: string;
+  payload: Record<string, unknown>;
+  sensitive: boolean;
+  state: ActionState;
+  requested_by: string;
+  created_at_utc: string;
+  expires_at_utc: string;
+  decided_at_utc: string | null;
+  decided_by: string | null;
+  started_at_utc: string | null;
+  run_deadline_at_utc: string | null;
+  finished_at_utc: string | null;
+  result: Record<string, unknown> | null;
+  error_code: string | null;
+}
+
+export interface ActionList {
+  items: Action[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
+export interface AuditEvent {
+  id: number;
+  occurred_at_utc: string;
+  actor: string;
+  event: string;
+  outcome: "success" | "denied" | "failure";
+  details: Record<string, unknown>;
+}
+
+export interface ActionDetail {
+  action: Action;
+  audit: AuditEvent[];
+}
+
+export interface ActionType {
+  type: string;
+  title: string;
+  description: string;
+  available: boolean;
+  sensitive: boolean | null;
+}
+
+export interface TelemetryStop {
+  stopped: boolean;
+  streams_ended: number;
+  recording_interrupted: boolean;
+}

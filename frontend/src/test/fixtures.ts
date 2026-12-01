@@ -3,11 +3,14 @@
 // can never be mistaken for real hardware data.
 
 import type {
+  Action,
   BenchmarkExperiment,
   BenchmarkHistory,
   Health,
   LiveTelemetry,
   Metric,
+  Pairing,
+  RegisteredDevice,
   SavedTelemetry,
   StreamStatus,
   SystemInfo,
@@ -143,3 +146,62 @@ export const telemetryHistory = (items: SavedTelemetry[]): TelemetryHistory => (
   since_utc: null,
   until_utc: null,
 });
+
+// ---------- accounts, devices and actions (TEST FIXTURES, synthetic) ----------
+
+export const FIXTURE_DEVICE_UUID = "00000000-0000-4000-8000-0000000000d1";
+
+export function registeredDevice(overrides: Partial<RegisteredDevice> = {}): RegisteredDevice {
+  return {
+    id: FIXTURE_DEVICE_UUID,
+    name: "TEST_FIXTURE desktop",
+    platform: "windows",
+    registration: "paired",
+    status: "online",
+    connectivity: { status: "online", last_verified_contact_utc: "2000-01-01T00:00:30.000000Z", window_s: 90 },
+    last_reported: { reported_at_utc: "2000-01-01T00:00:30.000000Z", agent_version: "0.0.0-fixture", uptime_s: 3600, monitoring: "active" },
+    created_at_utc: "2000-01-01T00:00:00.000000Z",
+    paired_at_utc: "2000-01-01T00:00:10.000000Z",
+    revoked_at_utc: null,
+    revoked_reason: null,
+    ...overrides,
+  };
+}
+
+export function pairing(overrides: Partial<Pairing> = {}): Pairing {
+  return {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    name: "TEST_FIXTURE laptop",
+    platform: "linux",
+    state: "awaiting_device",
+    created_at_utc: "2000-01-01T00:00:00.000000Z",
+    code_expires_at_utc: "2000-01-01T00:10:00.000000Z",
+    claimed_at_utc: null,
+    approval_expires_at_utc: null,
+    confirmation_attempts_left: 5,
+    device_id: null,
+    ...overrides,
+  };
+}
+
+export function action(overrides: Partial<Action> = {}): Action {
+  return {
+    id: "00000000-0000-4000-8000-0000000000c1",
+    device_id: FIXTURE_DEVICE_UUID,
+    type: "monitoring.pause",
+    payload: { duration_s: 300 },
+    sensitive: true,
+    state: "awaiting_approval",
+    requested_by: "owner:fixture_owner",
+    created_at_utc: "2000-01-01T00:01:00.000000Z",
+    expires_at_utc: "2000-01-01T00:16:00.000000Z",
+    decided_at_utc: null,
+    decided_by: null,
+    started_at_utc: null,
+    run_deadline_at_utc: null,
+    finished_at_utc: null,
+    result: null,
+    error_code: null,
+    ...overrides,
+  };
+}

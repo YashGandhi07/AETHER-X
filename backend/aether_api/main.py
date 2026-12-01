@@ -23,9 +23,12 @@ from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from . import __version__
+from .actions import ActionService
+from .auth import AuthService
 from .benchmarks import BenchmarkService
 from .config import Settings
 from .database import Database
+from .devices import DeviceService
 from .errors import register_exception_handlers
 from .logging_config import configure_logging
 from .persistence import BenchmarkStore
@@ -81,7 +84,10 @@ def create_app(settings: Optional[Settings] = None,
                benchmark_store: Optional[BenchmarkStore] = None,
                telemetry_service: Optional[TelemetryService] = None,
                telemetry_store: Optional[TelemetryStore] = None,
-               telemetry_broadcaster: Optional[TelemetryBroadcaster] = None) -> FastAPI:
+               telemetry_broadcaster: Optional[TelemetryBroadcaster] = None,
+               auth_service: Optional[AuthService] = None,
+               device_service: Optional[DeviceService] = None,
+               action_service: Optional[ActionService] = None) -> FastAPI:
     settings = settings or Settings.from_environment()
     configure_logging(settings.log_level)
     # Lazy: no connection is opened until a caller needs one.
@@ -115,15 +121,19 @@ def create_app(settings: Optional[Settings] = None,
     app.state.telemetry_service = telemetry
     app.state.telemetry_store = telemetry_store or TelemetryStore(database)
     app.state.telemetry_broadcaster = broadcaster
+    app.state.auth_service = auth_service or AuthService(database, settings)
+    app.state.device_service = device_service or DeviceService(database)
+    app.state.action_service = action_service or ActionService(database)
 
-    # Read-only API without authentication yet: no credentials, GET only,
-    # explicitly listed origins (validated in Settings; '*' is rejected).
+    # Only the explicitly listed origins (validated in Settings; '*' is
+    # rejected) may read responses or send the owner's session cookie. Writes
+    # from a browser also need the X-CSRF-Token header (see routes/access.py).
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
-        allow_credentials=False,
-        allow_methods=["GET"],
-        allow_headers=["X-Request-ID"],
+        allow_credentials=True,
+        allow_methods=["GET", "POST"],
+        allow_headers=["X-Request-ID", "X-CSRF-Token", "Content-Type", "Idempotency-Key"],
         expose_headers=["X-Request-ID"],
         max_age=600,
     )
