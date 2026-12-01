@@ -5,8 +5,8 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `e280459` (merge of PR #10), synced with GitHub. No open PRs.
-- This handoff update is on the local branch `docs/handoff-after-pr10`.
+- `main` at `913e0f2` (merge of PR #12), synced with GitHub. No open PRs.
+- `feature/secure-device-connectivity` (Section 7B): local, not pushed.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -22,63 +22,57 @@ milestones only. Last updated: 2026-12-01.
 | #9 | Handoff update after PR #8 (merge `ce959a8`) | 2026-12-01 |
 | #11 | Performance Investigator: compare two saved experiments (merge `f940320`) | 2026-12-01 |
 | #10 | Section 7A: Windows agent and NVIDIA GPU readings (merge `e280459`) | 2026-12-01 |
+| #12 | Handoff update after PR #10 (merge `913e0f2`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
 ## 3. Section 7A, Windows agent (merged, PR #10; real-PC checks pending)
 
-Commits: `851bcbd` Windows support with a DPAPI-protected credential,
-`9aa54d7` API accepts NVIDIA GPU readings, `1967002` agent GPU readings and
-an offline `probe` command, `b7af6a8` GPU readings on the Devices page,
-`8eed8e7` Windows CI job, `36e0dd9` docs, and `7795ec1` Windows test fixes
-(found by the first Windows CI run). Then a merge of `main`.
-
-Failure scenarios covered by tests:
-- Credential: plaintext where encryption is required, or next to a valid
-  sealed copy; foreign, damaged or unknown-scheme ciphertext; DPAPI
-  tampering (Windows CI); junction or symlinked state folders; a second
-  agent instance.
-- GPU readings: no driver or a non-standard path; nvidia-smi non-zero exit,
-  timeout or missing; `[N/A]`/`[Not Supported]`; implausible, NaN or
-  infinite values; malformed rows; more than 8 GPUs.
-- API refuses: GPU readings and capability that don't match; more than 8
-  GPUs; non-NVIDIA vendor; free above total; out-of-range values; control
-  characters; unknown fields.
-
-Not verified: any run on a real Windows PC or NVIDIA GPU (RTX 4060 Ti
-probe pending); console-close, log-off and shutdown handling (no automated
-test); full pairing on Windows (needs the server on that PC); Linux paths.
+DPAPI-protected credential, Windows lock and shutdown handling, read-only
+NVIDIA readings via `nvidia-smi`, offline `probe`, Windows CI job. Tests
+cover refused credential files (plaintext, foreign or tampered ciphertext,
+junctions), failing or missing `nvidia-smi` and implausible values, and API
+refusal of malformed GPU reports. Not verified: a real Windows PC or GPU
+(RTX 4060 Ti probe), console-close/log-off/shutdown, pairing on Windows,
+Linux.
 
 ## 4. Performance Investigator (merged, PR #11)
 
-- `GET /api/v1/benchmarks/compare` and the `/benchmarks/compare` page.
-- Only the same workload and input size are compared.
-- Observed change and speedup come from the stored statistics. A two-sided
-  Mann-Whitney U test on the samples says whether these two runs differ.
-  The notes say that samples within a run are not independent, so p
-  understates the uncertainty and a verdict is not a reliable change.
-- Real data: two identical-settings `row_sums_row_major` runs, 0.4139 →
-  0.4028 ms (−2.68 %), p = 0.010, reported as run-to-run variation.
-- Limits: like-for-like only; newest 100 selectable; no sample chart.
+`GET /api/v1/benchmarks/compare` and `/benchmarks/compare`: like-for-like
+experiments only. The observed change comes from stored statistics, and a
+Mann-Whitney U test says whether these two runs differ. The notes say p
+understates the uncertainty (samples within a run are not independent).
+Real data: identical-settings runs 0.4139 → 0.4028 ms (−2.68 %),
+p = 0.010, reported as run-to-run variation.
 
-## 5. Latest verified results
+## 5. Section 7B, secure transport foundation (local branch)
 
-Local, macOS, merged `feature/windows-agent` + `main`, 2026-12-01:
-- Python, full suite with integration and database required: 736 passed,
-  4 skipped, 0 failed. The 4 skips are Win32-only tests; they ran and
-  passed in Windows CI.
-- C++: 4/4 passed.
-- Frontend: lint, typecheck and build passed; 74/74 unit tests;
-  Playwright 25 passed, 1 skipped (keyboard test, desktop-only by design).
-- Dev database unchanged. Mutation run not repeated (no security change).
+Commits:
+- `7970867` the agent talks HTTPS with one pinned CA (no system trust
+  store), with host-name, expiry and TLS 1.2+ checks. The CA fingerprint
+  is bound to the credential at pairing.
+- `0a6a85e` the API refuses `Forwarded`, `X-Forwarded-*` and `X-Real-IP`.
+  Uvicorn's defaults would let a locally relayed request claim loopback.
+- `b6e4b8f` docs: SECURITY.md 7B design (trust boundaries, certificate
+  lifecycle, requirements before LAN access); README checklist.
 
-CI:
-- PR #11 passed: Python 700, frontend 73 unit and 25 browser tests.
-- PR #10 on `ead018f` (merge of `main`, run 46724247329), all passed:
-  Windows 29/29; frontend 74 unit, Playwright 25 passed and 1 skipped;
-  macOS migrations check, Python 736 passed and 4 skipped (Win32-only),
-  C++ 4/4. Earlier macOS attempts on `7795ec1` were cancelled three times
-  before starting, because GitHub had no macOS arm64 runner capacity.
+Tested (real agent and API under uvicorn on 127.0.0.1, throwaway certs):
+- Works: pairing and heartbeats over TLS.
+- Refused before anything is sent: expired, not-yet-valid, wrongly named,
+  foreign-CA and self-signed certificates; http/https mismatch; a swapped
+  CA at the same address.
+- Server refuses: revoked and unknown credentials, replays, oversized
+  bodies, spoofed `X-Forwarded-For`.
+- Also: 12 concurrent clients, clean shutdown, bounded backoff when the
+  server is down, handshake timeout, no credential in logs, server replies
+  never executed.
+- Mutation testing found a regression (the https case of an older test)
+  before commit; fixed.
+
+Results (local, macOS, 2026-12-01): Python 764 passed, 4 skipped (Win32
+only), 0 failed; mutation 37/37 detected; C++ 4/4; dev database
+unchanged. Frontend unchanged from `main`, not rerun. TLS tests repeated
+3× with no flakes. No CI run yet (not pushed).
 
 ## 6. Known security and hardware-safety limitations
 
@@ -95,9 +89,8 @@ From `backend/SECURITY.md` ("Remaining threats and limitations"):
   but has not run on a real PC. DPAPI does not protect against programs
   running as the same Windows user. GPU readings are NVIDIA only and tested
   against recorded output, not real hardware.
-- A Windows PC can only pair with a server on that same PC (loopback).
-  Cross-device use needs TLS, certificate pinning or a trusted CA, real
-  per-client rate-limit keys, and a review of the local-only exemptions.
+- Everything listens on loopback only. TLS works on loopback (7B); LAN
+  access needs the steps in SECURITY.md 7B, none of which exist yet.
 - No command channel: approved actions are queued but the agent never runs them.
 
 Standing project rules (from the user):
@@ -108,11 +101,13 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. Pending real-hardware verification (none done yet):
+None approved. Section 7B needs review and approval to push.
+Pending real-hardware verification (none done yet):
 - the RTX 4060 Ti `probe`, compared with `nvidia-smi`;
 - Windows pairing on the real PC;
 - console-close, log-off and shutdown behaviour on Windows;
-- secure MacBook-to-Windows networking (needs TLS first; not built).
+- MacBook-to-Windows over the LAN: not enabled; SECURITY.md 7B lists what
+  it requires.
 
 Optional: an Ubuntu CI job for Python/database tests (needs a trial run).
 
