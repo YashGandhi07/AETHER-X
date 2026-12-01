@@ -123,8 +123,36 @@ before the response is returned, so a `200` means the measurement is stored.
 |---|---|
 | `GET /api/v1/benchmarks?limit=20&offset=0` | saved experiments, newest run first, without samples: `items`, `total`, `limit` (1–100), `offset` (0–100,000), `time_unit` |
 | `GET /api/v1/benchmarks/{experiment_id}` | one saved experiment in the same shape as the `POST` response, including every sample; `404 not_found` if unknown or not a UUID |
+| `GET /api/v1/benchmarks/compare?baseline=…&candidate=…` | a comparison of two saved experiments (below); `404` if either is unknown, `422` if either id is missing or not a UUID |
 
 The read endpoints stay available when `AETHER_ENABLE_BENCHMARKS=0`.
+
+### Comparing experiments (`aether_api/comparison.py`)
+
+Two experiments are compared only when they ran the same workload on the same
+input size; otherwise the response has `comparable: false`, the reasons, and
+no result. Everything else that differs (threads, calls per sample, run
+settings, CPU, OS, compiler, build type, flags) is listed under `differences`,
+with notes when it can explain a difference by itself (a non-Release build,
+Rosetta, another host, a noisy experiment with a coefficient of variation
+above 10 %).
+
+The result separates what was observed from what the samples support:
+
+* **Observed:** median and mean difference (candidate minus baseline, in ms
+  and %) and the speedup (baseline median / candidate median), from the
+  engine's stored statistics.
+* **Supported:** a two-sided Mann-Whitney U test on the timing samples
+  (exact for up to 20 distinct samples per side, otherwise the normal
+  approximation with tie correction), at α = 0.05. The verdict is `faster`,
+  `slower`, `no_significant_difference`, or `insufficient_samples` when a
+  side has fewer than 5 samples. `probability_candidate_faster` is the share
+  of sample pairs in which the candidate's sample is faster.
+
+The test treats samples as independent. Samples from one run share its
+conditions, so two runs with identical settings can differ significantly;
+the response says so when no setting differs. A significant difference shows
+that the times differ, not why.
 
 Errors always use one shape, with the request id also sent in the `X-Request-ID` header:
 

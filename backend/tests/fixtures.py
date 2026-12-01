@@ -14,6 +14,7 @@ import stat
 import statistics
 import sys
 import textwrap
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -88,6 +89,23 @@ def synthetic_report() -> dict[str, Any]:
             synthetic_record("00000000-0000-4000-8000-000000000002", [5.0]),
         ],
     }
+
+
+def synthetic_profile_run(samples: list[float], *, workload: str = "vector_add", input_size: int = 4096,
+                          threads: int = 1, system: dict[str, Any] | None = None,
+                          build: dict[str, Any] | None = None) -> Any:
+    """A parsed single-record ProfileRun built from SYNTHETIC samples, for
+    code that takes what the engine runner returns."""
+    from aether_bench import ProfileRun, parse_report
+
+    document = synthetic_report()
+    document["run_id"] = str(uuid.uuid4())
+    record = synthetic_record(str(uuid.uuid4()), samples)
+    record.update(workload=workload, input_size=input_size, thread_count=threads)
+    document["results"] = [record]
+    document["environment"]["system"].update(system or {})
+    document["environment"]["build"].update(build or {})
+    return ProfileRun(report=parse_report(json.dumps(document)), stdout="", stderr="", wall_time_s=0.1)
 
 
 def mutated(report: dict[str, Any], path: str, value: Any = None, *, delete: bool = False) -> str:
