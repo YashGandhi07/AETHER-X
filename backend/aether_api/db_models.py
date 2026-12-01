@@ -438,9 +438,14 @@ class Device(Base):
     # What the device last said about itself: reported, not verified.
     last_report: Mapped[Optional[dict[str, Any]]] = mapped_column(JSONB)
     last_report_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
+    # Highest heartbeat sequence number accepted: anything not above it is a replay.
+    last_heartbeat_seq: Mapped[Optional[int]] = mapped_column(BigInteger)
+    # When the agent last said it was stopping (cleared by its next heartbeat).
+    agent_stopped_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
         CheckConstraint(_one_of("state", DeviceState), name="state_valid"),
+        CheckConstraint("last_heartbeat_seq IS NULL OR last_heartbeat_seq > 0", name="heartbeat_seq_positive"),
         CheckConstraint(_one_of("platform", DEVICE_PLATFORMS), name="platform_valid"),
         CheckConstraint("char_length(name) BETWEEN 1 AND 64", name="name_length"),
         CheckConstraint(_digest_or_null("credential_digest"), name="credential_digest_length"),

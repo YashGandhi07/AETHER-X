@@ -62,7 +62,10 @@ PAIRING_CODE_TTL = timedelta(minutes=10)
 APPROVAL_TTL = timedelta(minutes=10)
 MAX_CONFIRMATION_ATTEMPTS = 5
 MAX_OPEN_PAIRINGS = 5
-ONLINE_WINDOW_S = 90                 # agents report every 30 s; three missed reports = offline
+ONLINE_WINDOW_S = 90                 # agents report every 30 s by default; three missed = no longer online
+STALE_AFTER_S = 600                  # between the two: "stale" (missed heartbeats, may be reconnecting)
+MIN_HEARTBEAT_GAP_S = 10             # heartbeats closer together than this are refused (429)
+MAX_CLOCK_SKEW_S = 120               # messages dated further from the server's clock are refused
 CREDENTIAL_PREFIX = "aetherdev_"
 CLAIM_FAILURES_PER_CLIENT = 10       # wrong pairing codes per 10 minutes
 CLAIM_FAILURES_GLOBAL = 30
@@ -70,7 +73,8 @@ CLAIM_WINDOW_S = 10 * 60
 
 DEVICE_SCOPES = frozenset({"device:report", "actions:execute"})
 
-Connectivity = Literal["online", "offline", "not_applicable"]
+Connectivity = Literal["online", "stale", "offline", "not_applicable"]
+OfflineReason = Optional[Literal["agent_stopped", "no_recent_contact", "never_connected"]]
 
 
 class PairingCodeInvalidError(ServiceError):
@@ -118,12 +122,24 @@ class Claim:
     approval_expires_at: datetime
 
 
-def connectivity(device: Device, now: datetime) -> Connectivity:
+class MessageRejectedError(ServiceError):
+    status, code, message = 400, "message_rejected", "The message was rejected."
+
+
+def connectivity(device: Device, now: datetime) -> tuple[Connectivity, OfflineReason]:
+    """Derived from authenticated contact only; never a claim about power."""
     if device.state != DeviceState.PAIRED:
-        return "not_applicable"
-    if device.last_seen_at is not None and (now - device.last_seen_at).total_seconds() <= ONLINE_WINDOW_S:
-        return "online"
-    return "offline"
+        return "not_applicable", None
+    if device.last_seen_at is None:
+        return "offline", "never_connected"
+    if device.agent_stopped_at is not None and device.agent_stopped_at >= device.last_seen_at:
+        return "offline", "agent_stopped"
+    age = (now - device.last_seen_at).total_seconds()
+    if age <= ONLINE_WINDOW_S:
+        return "online", None
+    if age <= STALE_AFTER_S:
+        return "stale", None
+    return "offline", "no_recent_contact"
 
 
 class DeviceService:
@@ -298,15 +314,63 @@ class DeviceService:
                 raise DeviceNotApprovedError()
             return DevicePrincipal(device_id=device.id, name=device.name)
 
-    def heartbeat(self, principal: DevicePrincipal, report: dict[str, Any]) -> Device:
+    def heartbeat(self, principal: DevicePrincipal, seq: int, sent_at: datetime, platform: str,
+                  report: dict[str, Any]) -> Device:
+        """Records an authenticated heartbeat and the device's self-report.
+
+        Refuses (nothing is recorded): messages dated more than MAX_CLOCK_SKEW_S
+        from the server's clock, sequence numbers not above the last accepted
+        one (replays, reordering), a reported OS other than the one paired, and
+        heartbeats closer than MIN_HEARTBEAT_GAP_S to the previous one.
+        """
         now = self._clock()
+        self._check_fresh(sent_at, now)
         with self._database.session() as session:
-            device = session.get(Device, principal.device_id, with_for_update=True)
-            if device is None or device.state != DeviceState.PAIRED:   # revoked meanwhile
-                raise DeviceAuthenticationError()
+            device = self._locked_paired(session, principal)
+            self._check_sequence(device, seq)
+            if platform != device.platform:
+                raise MessageRejectedError("The reported OS does not match the paired device.",
+                                           status=422, code="platform_mismatch")
+            if device.last_report_at is not None and \
+                    (now - device.last_report_at).total_seconds() < MIN_HEARTBEAT_GAP_S:
+                wait = MIN_HEARTBEAT_GAP_S - int((now - device.last_report_at).total_seconds())
+                raise ServiceError("Heartbeats are too frequent.", status=429, code="heartbeat_too_frequent",
+                                   headers={"Retry-After": str(max(1, wait))})
             device.last_seen_at = now
             device.last_report, device.last_report_at = report, now
+            device.last_heartbeat_seq = seq
+            device.agent_stopped_at = None
         return device
+
+    def goodbye(self, principal: DevicePrincipal, seq: int, sent_at: datetime) -> Device:
+        """The agent is stopping cleanly: show it as offline at once."""
+        now = self._clock()
+        self._check_fresh(sent_at, now)
+        with self._database.session() as session:
+            device = self._locked_paired(session, principal)
+            self._check_sequence(device, seq)
+            device.last_heartbeat_seq = seq
+            device.agent_stopped_at = now
+            audit.record(session, principal.actor, "device.agent_stopped", "success", device_id=device.id)
+        return device
+
+    def _locked_paired(self, session: Session, principal: DevicePrincipal) -> Device:
+        device = session.get(Device, principal.device_id, with_for_update=True)
+        if device is None or device.state != DeviceState.PAIRED:   # revoked meanwhile
+            raise DeviceAuthenticationError()
+        return device
+
+    @staticmethod
+    def _check_fresh(sent_at: datetime, now: datetime) -> None:
+        if abs((now - sent_at).total_seconds()) > MAX_CLOCK_SKEW_S:
+            raise MessageRejectedError("The message is too old or dated in the future; check the device's clock.",
+                                       code="message_expired")
+
+    @staticmethod
+    def _check_sequence(device: Device, seq: int) -> None:
+        if device.last_heartbeat_seq is not None and seq <= device.last_heartbeat_seq:
+            raise MessageRejectedError("The message repeats or precedes one already accepted.",
+                                       status=409, code="message_replayed")
 
     # ---------- helpers ----------
 

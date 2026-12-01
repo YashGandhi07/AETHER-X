@@ -145,7 +145,9 @@ def complete_run(session: Session, samples: list[float] = [1.0, 2.0, 3.0]) -> Be
 def test_migration_creates_tables_indexes_and_triggers(connection: Connection) -> None:
     inspector = inspect(connection)
     assert set(inspector.get_table_names()) == EXPECTED_TABLES
-    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0004"
+    assert connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == "0005"
+    device_columns = {c["name"]: c for c in inspector.get_columns("devices")}
+    assert device_columns["last_heartbeat_seq"]["nullable"] and device_columns["agent_stopped_at"]["nullable"]
 
     indexes = {ix["name"] for table in EXPECTED_TABLES for ix in inspector.get_indexes(table)}
     assert {"ix_benchmark_runs_status_started_at", "ix_benchmark_runs_environment_id",

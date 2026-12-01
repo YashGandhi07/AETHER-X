@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
-import { formatDuration, formatUtc } from "@/lib/format";
+import { formatBytes, formatDuration, formatPercent, formatUtc } from "@/lib/format";
 import type { Pairing, PairingCreated, Platform, RegisteredDevice } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
@@ -13,6 +13,7 @@ import { Badge, EmptyState, ErrorState, LoadingState } from "./ui";
 import { UnlockChanges } from "./UnlockChanges";
 
 const CLAIM_POLL_MS = 5000;
+const NOT_REPORTED = "Not reported";
 
 export const PLATFORM_LABELS: Record<Platform, string> = { macos: "macOS", windows: "Windows", linux: "Linux" };
 
@@ -25,6 +26,8 @@ export function DeviceStatus({ device }: { device: RegisteredDevice }) {
   switch (device.status) {
     case "online":
       return <Badge tone="ok" dot>Online</Badge>;
+    case "stale":
+      return <Badge tone="warn" dot>Stale</Badge>;
     case "offline":
       return <Badge dot>Offline</Badge>;
     case "pending":
@@ -37,14 +40,20 @@ export function DeviceStatus({ device }: { device: RegisteredDevice }) {
 function ContactLine({ device }: { device: RegisteredDevice }) {
   const last = device.connectivity.last_verified_contact_utc;
   if (device.status === "online") return <p className="muted">Verified contact {last ? formatUtc(last) : ""}</p>;
-  if (device.status === "offline") {
+  if (device.status === "stale") {
     return (
       <p className="muted">
-        {last ? `No authenticated contact since ${formatUtc(last)}.` : "Has not contacted this server yet."}{" "}
-        Power state unknown: offline only means it has not reported in the last{" "}
-        {Math.round(device.connectivity.window_s)} s.
+        Last heartbeat {last ? formatUtc(last) : ""}: missed for more than {Math.round(device.connectivity.window_s)} s.
+        The agent may be reconnecting; it becomes offline after {Math.round(device.connectivity.stale_after_s / 60)} minutes.
       </p>
     );
+  }
+  if (device.status === "offline") {
+    const why = device.connectivity.reason === "agent_stopped"
+      ? `The agent said it was stopping${device.connectivity.agent_stopped_at_utc ? ` at ${formatUtc(device.connectivity.agent_stopped_at_utc)}` : ""}.`
+      : device.connectivity.reason === "never_connected" ? "Paired, but its agent has not sent a heartbeat yet."
+        : `No authenticated contact since ${last ? formatUtc(last) : "pairing"}.`;
+    return <p className="muted">{why} Power state unknown: offline only means no recent heartbeat.</p>;
   }
   if (device.status === "revoked") {
     return (
@@ -62,6 +71,7 @@ function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csr
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const report = device.last_reported;
+  const hw = report?.hardware ?? null;
 
   async function revoke() {
     if (!csrf) return;
@@ -87,20 +97,43 @@ function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csr
       <ContactLine device={device} />
       {report && (
         <p className="faint">
-          Reported by the device at {formatUtc(report.reported_at_utc)} (not verified):{" "}
+          Last successful heartbeat {formatUtc(report.reported_at_utc)}. Reported by the device (not verified):{" "}
           {[report.agent_version && `agent ${report.agent_version}`,
             report.uptime_s != null && `up ${formatDuration(report.uptime_s)}`,
-            report.monitoring && `monitoring ${report.monitoring}`].filter(Boolean).join(", ") || "no details"}
+            report.cpu_utilization_percent != null && `CPU ${formatPercent(report.cpu_utilization_percent)}`,
+            report.memory_utilization_percent != null && `memory ${formatPercent(report.memory_utilization_percent)}`,
+          ].filter(Boolean).join(", ") || "no details"}
         </p>
       )}
       <dl className="details">
         <dt>Platform</dt>
-        <dd>{PLATFORM_LABELS[device.platform]}</dd>
+        <dd>{PLATFORM_LABELS[device.platform]}{hw ? ` · ${hw.os_version} · ${hw.architecture}` : ""}</dd>
+        <dt>CPU</dt>
+        <dd>{hw ? [hw.cpu_model ?? "model not reported",
+          hw.cpu_logical_count != null && `${hw.cpu_logical_count} logical`,
+          hw.cpu_physical_count != null && `${hw.cpu_physical_count} physical`].filter(Boolean).join(" · ") : NOT_REPORTED}</dd>
+        <dt>Memory</dt>
+        <dd>{hw?.memory_total_bytes != null ? formatBytes(hw.memory_total_bytes) : NOT_REPORTED}</dd>
+        <dt>GPU</dt>
+        <dd className="faint">Not reported (the agent does not detect GPUs yet)</dd>
+        <dt>Capabilities</dt>
+        <dd>{report?.capabilities?.length ? report.capabilities.join(", ") : NOT_REPORTED}</dd>
         <dt>Device id</dt>
         <dd><code>{device.id}</code></dd>
         <dt>Registered</dt>
         <dd>{formatUtc(device.created_at_utc)}</dd>
       </dl>
+      {device.registration === "paired" && (
+        <div className="row" aria-label="Device controls that are not available yet">
+          {["Wake", "Restart", "Remote desktop"].map((label) => (
+            <button key={label} type="button" className="button button-small" disabled aria-disabled="true"
+              title="Not available yet">
+              {label}
+            </button>
+          ))}
+          <span className="faint">Not available yet</span>
+        </div>
+      )}
       {device.registration !== "revoked" && csrf && (
         confirming ? (
           <div className="row" role="group" aria-label={`Confirm revoking ${device.name}`}>
@@ -232,9 +265,10 @@ function NewPairing({ csrf, onCreated }: { csrf: string; onCreated: () => void }
             {formatUtc(created.pairing.code_expires_at_utc)}:</p>
           <p><span className="secret" aria-label={`Pairing code ${created.pairing_code.split("").join(" ")}`}>{created.pairing_code}</span></p>
           <p className="faint">
-            Enter it in the AETHER X agent on that device. The agent then shows a 6-digit code; approve the
-            pairing below only if it matches. (The device agent is not released yet; until it is, the
-            device side of pairing is available only through the API.)
+            On that computer, from the repository&apos;s <code>backend</code> folder, run{" "}
+            <code>.venv/bin/python -m aether_agent pair</code> and enter this code. The agent then shows a
+            6-digit code; approve the pairing below only if it matches. Afterwards start reporting with{" "}
+            <code>.venv/bin/python -m aether_agent run</code> (it stops with Ctrl-C and never starts by itself).
           </p>
           <button type="button" className="button button-ghost button-small" onClick={() => setCreated(null)}>Hide code</button>
         </div>

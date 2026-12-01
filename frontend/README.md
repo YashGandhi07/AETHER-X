@@ -68,9 +68,13 @@ reporting for your user account (CI sets `NEXT_TELEMETRY_DISABLED=1`).
   recordings are still started from the command line. Remote desktop, game
   streaming, power management, GPU telemetry and iPhone access are listed as
   "Coming later" with no buttons.
-* **Device status.** Online means an authenticated contact in the last 90 s.
-  Offline is explained as "no recent contact; power state unknown", never as
-  "off". What a device reports about itself is labelled "not verified". While
+* **Device status.** Online means an authenticated heartbeat in the last 90 s;
+  stale means heartbeats were missed (up to 10 minutes); offline is explained
+  by its reason (the agent said it stopped, never connected, or no recent
+  contact) and never as "off". Each device shows the OS, CPU, memory and
+  capabilities its agent reported, labelled "not verified"; anything not
+  reported says so (the agent does not detect GPUs, so none is shown). Wake,
+  Restart and Remote desktop are shown disabled: not available yet. While
   a pairing code waits for its device, the page checks for the claim every
   5 s (a database read, no hardware sampling).
 

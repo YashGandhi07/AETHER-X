@@ -26,6 +26,7 @@ from . import __version__
 from .actions import ActionService
 from .auth import AuthService
 from .benchmarks import BenchmarkService
+from .body_limit import BodySizeLimit
 from .config import Settings
 from .database import Database
 from .devices import DeviceService
@@ -157,6 +158,8 @@ def create_app(settings: Optional[Settings] = None,
 
     register_exception_handlers(app)
     app.include_router(api_v1)
+    # Outermost: oversized bodies are refused before anything reads them.
+    app.add_middleware(BodySizeLimit)
     return app
 
 

@@ -84,7 +84,7 @@ export async function fakeBackend(page: Page, options: FakeBackendOptions = {}) 
     }
     if (path === "/devices") {
       return json({ items: [registeredDevice(), registeredDevice({ id: "d2", name: "TEST_FIXTURE offline PC", status: "offline",
-        connectivity: { status: "offline", last_verified_contact_utc: "2000-01-01T00:00:00.000000Z", window_s: 90 } })] });
+        connectivity: { status: "offline", last_verified_contact_utc: "2000-01-01T00:00:00.000000Z", window_s: 90, stale_after_s: 600 } })] });
     }
     if (path === "/devices/pairings" && request.method() === "POST") {
       return json({ pairing: pairing({ name: "TEST_FIXTURE new" }), pairing_code: "ABCD-EFGH-JKMN" }, 201);

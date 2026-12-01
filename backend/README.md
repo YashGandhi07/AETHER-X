@@ -178,6 +178,49 @@ described, with their threat model and recovery procedures, in
 `.venv/bin/python -m aether_api.manage create-owner --username <name>`; there
 is no default account.
 
+## Desktop agent (`aether_agent`)
+
+A small program that pairs a computer with this server (with the owner's
+approval) and sends authenticated heartbeats with genuine hardware facts and
+live load. It runs only when you start it, in the foreground, and stops
+completely with Ctrl-C. It installs nothing, starts nothing at login, changes
+no system setting and runs no commands it receives (there is no command
+channel at all).
+
+```bash
+cd backend
+# 1. On the dashboard (signed in): Devices -> Pair a device -> note the code.
+.venv/bin/python -m aether_agent pair      # enter the code; shows a 6-digit confirmation code
+#    Approve on the Devices page with that 6-digit code.
+.venv/bin/python -m aether_agent run       # heartbeats every 30 s until Ctrl-C
+.venv/bin/python -m aether_agent status    # local pairing state (no secrets)
+.venv/bin/python -m aether_agent forget    # delete the local credential (revoke it on the dashboard too)
+```
+
+Options go before the command: `--server` (default `http://127.0.0.1:8000`;
+only loopback addresses are accepted for now), `--interval` (15-300 s,
+default 30), `--state-dir`.
+
+| Part | What it does |
+|---|---|
+| `config` | validates settings; refuses non-loopback servers, out-of-range intervals |
+| `identity` | the device credential: one JSON file, mode `0600`, in a `0700` folder outside any Git repository (`~/Library/Application Support/AETHER X Agent` on macOS); refuses links, other owners, loose permissions |
+| `transport` | standard-library HTTP: timeouts, 64 KiB response cap, no redirects, environment proxies ignored |
+| `collector` | OS, architecture, CPU model and counts, total memory (read once) and CPU/memory load and uptime (each heartbeat, 0.5 s CPU window). No hardware identifiers, no GPU detection |
+| `lifecycle` | pairing (refused if already paired), approval wait, heartbeat loop, backoff (2 s doubling to 5 min, jitter, `Retry-After`), single-instance lock, goodbye on stop |
+
+Protocol (server side, `routes/devices.py`): every heartbeat carries a
+sequence number that must exceed the last accepted one and a send time within
+2 minutes of the server's clock; heartbeats closer than 10 s apart get `429`;
+the reported OS must match the platform chosen at pairing; unknown fields,
+capabilities outside the allowlist and oversized bodies (64 KiB) are refused.
+Status: **online** (contact within 90 s), **stale** (90 s-10 min),
+**offline** (longer, never connected, or the agent said it stopped),
+**revoked**. Offline never claims the computer is off.
+
+Tested on macOS (Apple Silicon). The Windows and Linux code paths use those
+platforms' standard sources but have not been run.
+
 ## PostgreSQL connection (`aether_api/database.py`)
 
 The API holds one lazily connected SQLAlchemy engine (psycopg 3 driver). It is

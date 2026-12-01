@@ -201,17 +201,31 @@ export interface PairingCreated {
   pairing_code: string;
 }
 
+/** Hardware facts read by the device's agent. A missing field means the agent could not read it. */
+export interface HardwareReport {
+  os_family: Platform;
+  os_version: string;
+  architecture: string;
+  cpu_model?: string | null;
+  cpu_logical_count?: number | null;
+  cpu_physical_count?: number | null;
+  memory_total_bytes?: number | null;
+}
+
 export interface RegisteredDevice {
   id: string;
   name: string;
   platform: Platform;
   registration: "pending" | "paired" | "revoked";
-  /** online/offline are derived from authenticated contact; offline never means "powered off". */
-  status: "pending" | "online" | "offline" | "revoked";
+  /** Derived from authenticated contact; offline never means "powered off". */
+  status: "pending" | "online" | "stale" | "offline" | "revoked";
   connectivity: {
-    status: "online" | "offline" | "not_applicable";
+    status: "online" | "stale" | "offline" | "not_applicable";
+    reason?: "agent_stopped" | "no_recent_contact" | "never_connected" | null;
     last_verified_contact_utc: string | null;
+    agent_stopped_at_utc?: string | null;
     window_s: number;
+    stale_after_s: number;
   };
   /** What the device last said about itself: reported, not verified. */
   last_reported: {
@@ -219,6 +233,11 @@ export interface RegisteredDevice {
     agent_version?: string | null;
     uptime_s?: number | null;
     monitoring?: "active" | "paused" | null;
+    interval_s?: number | null;
+    cpu_utilization_percent?: number | null;
+    memory_utilization_percent?: number | null;
+    hardware?: HardwareReport | null;
+    capabilities?: string[] | null;
   } | null;
   created_at_utc: string;
   paired_at_utc: string | null;

@@ -37,7 +37,7 @@ def owner(env: Env) -> tuple[Any, str]:
     return client, login(client)
 
 
-def _start(owner: tuple[Any, str], name: str = "TEST_FIXTURE desktop", platform: str = "windows") -> dict[str, Any]:
+def _start(owner: tuple[Any, str], name: str = "TEST_FIXTURE desktop", platform: str = "linux") -> dict[str, Any]:
     client, csrf = owner
     response = client.post(PAIRINGS, headers=owner_headers(csrf), json={"name": name, "platform": platform})
     assert response.status_code == 201, response.text
@@ -61,7 +61,7 @@ def test_pairing_requires_claim_and_explicit_confirmation(env: Env, owner: tuple
     assert pairing["state"] == "awaiting_device" and len(code) == 14 and code.count("-") == 2
     assert code not in client.get(PAIRINGS).text                    # shown once, never again
 
-    agent = FakeAgent(env.client())
+    agent = env.agent()
     claim = agent.claim(code.lower().replace("-", " "))             # typed loosely: still accepted
     assert claim.status_code == 201
     assert agent.credential is not None and agent.credential.startswith("aetherdev_")
@@ -95,9 +95,13 @@ def test_unreachable_device_is_offline_not_powered_off(env: Env, owner: tuple[An
     agent = pair_device(env, client, csrf)
     agent.heartbeat(monitoring="active", uptime_s=10.0)
     env.clock.advance(seconds=91)
+    stale = client.get(f"/api/v1/devices/{agent.device_id}").json()
+    assert stale["status"] == "stale" and stale["connectivity"]["reason"] is None
+    env.clock.advance(seconds=510)                       # 601 s without contact
     device = client.get(f"/api/v1/devices/{agent.device_id}").json()
     assert device["status"] == "offline"
     assert device["connectivity"]["status"] == "offline"
+    assert device["connectivity"]["reason"] == "no_recent_contact"
     assert "power state is unknown" in env.app.openapi()["components"]["schemas"]["ConnectivityModel"][
         "properties"]["status"]["description"]
     # The last report is kept, labelled with its time, and never presented as current.
@@ -123,7 +127,7 @@ def test_device_ids_are_random_not_hardware_identifiers(env: Env, owner: tuple[A
 
 def test_pairing_code_is_single_use(env: Env, owner: tuple[Any, str]) -> None:
     code = _start(owner)["pairing_code"]
-    first, second = FakeAgent(env.client()), FakeAgent(env.client())
+    first, second = env.agent(), env.agent()
     assert first.claim(code).status_code == 201
     replay = second.claim(code)
     assert replay.status_code == 400 and replay.json()["error"]["code"] == "pairing_code_invalid"
@@ -144,7 +148,7 @@ def test_concurrent_claims_of_one_code_create_one_device(env: Env, owner: tuple[
     barrier = threading.Barrier(5)
 
     def claim() -> None:
-        agent = FakeAgent(env.client(("127.0.0.%d" % (len(statuses) + 2), 50000)))
+        agent = env.agent(("127.0.0.%d" % (len(statuses) + 2), 50000))
         barrier.wait()
         statuses.append(agent.claim(code).status_code)
 
@@ -161,14 +165,14 @@ def test_concurrent_claims_of_one_code_create_one_device(env: Env, owner: tuple[
 def test_expired_code_cannot_be_claimed(env: Env, owner: tuple[Any, str]) -> None:
     started = _start(owner)
     env.clock.advance(minutes=10)
-    assert FakeAgent(env.client()).claim(started["pairing_code"]).status_code == 400
+    assert env.agent().claim(started["pairing_code"]).status_code == 400
     with env.db.session() as session:
         assert session.scalar(select(DevicePairing.state)) == "expired"
 
 
 def test_unapproved_claim_expires_and_its_credential_dies(env: Env, owner: tuple[Any, str]) -> None:
     started = _start(owner)
-    agent = FakeAgent(env.client())
+    agent = env.agent()
     agent.claim(started["pairing_code"])
     env.clock.advance(minutes=10, seconds=1)
     late = _approve(owner, started["pairing"]["id"], agent.confirmation_code or "")
@@ -182,7 +186,7 @@ def test_unapproved_claim_expires_and_its_credential_dies(env: Env, owner: tuple
 
 def test_five_wrong_confirmations_reject_the_pairing(env: Env, owner: tuple[Any, str]) -> None:
     started = _start(owner)
-    agent = FakeAgent(env.client())
+    agent = env.agent()
     agent.claim(started["pairing_code"])
     wrong = "000000" if agent.confirmation_code != "000000" else "111111"
     for _ in range(5):
@@ -193,7 +197,7 @@ def test_five_wrong_confirmations_reject_the_pairing(env: Env, owner: tuple[Any,
 
 def test_guessing_pairing_codes_is_rate_limited(env: Env, owner: tuple[Any, str]) -> None:
     code = _start(owner)["pairing_code"]
-    guesser = FakeAgent(env.client())
+    guesser = env.agent()
     for _ in range(10):
         assert guesser.claim("ZZZZ-ZZZZ-ZZZZ").status_code == 400
     limited = guesser.claim(code)               # even the right code, from this client
@@ -213,7 +217,7 @@ def test_owner_can_cancel_an_unclaimed_pairing(env: Env, owner: tuple[Any, str])
     started = _start(owner)
     response = client.post(f"{PAIRINGS}/{started['pairing']['id']}/reject", headers=owner_headers(csrf))
     assert response.json()["state"] == "cancelled"
-    assert FakeAgent(env.client()).claim(started["pairing_code"]).status_code == 400
+    assert env.agent().claim(started["pairing_code"]).status_code == 400
 
 
 # ---------- credentials ----------
@@ -263,7 +267,7 @@ def test_revocation_stops_the_credential_at_once(env: Env, owner: tuple[Any, str
 def test_credentials_are_stored_only_as_digests(env: Env, owner: tuple[Any, str]) -> None:
     client, csrf = owner
     started = _start(owner)
-    agent = FakeAgent(env.client())
+    agent = env.agent()
     agent.claim(started["pairing_code"])
     with env.db.session() as session:
         dump = " ".join(session.execute(text(
