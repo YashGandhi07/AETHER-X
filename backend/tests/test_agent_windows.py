@@ -77,7 +77,7 @@ def test_sealed_credential_round_trips_and_is_never_stored_in_plain_text(tmp_pat
 
 
 def test_a_plain_credential_is_refused_where_sealing_is_required(tmp_path: Path) -> None:
-    IdentityStore(tmp_path / "state").save(_identity())           # plain format, as on macOS/Linux
+    IdentityStore(tmp_path / "state", sealer=None).save(_identity())     # plain format, as on macOS/Linux
     with pytest.raises(IdentityError, match="not encrypted for this Windows user"):
         IdentityStore(tmp_path / "state", sealer=ReversingSealer()).load()
 
@@ -94,7 +94,7 @@ def test_a_plain_credential_is_refused_even_next_to_a_valid_sealed_one(tmp_path:
 def test_a_sealed_credential_is_refused_where_it_cannot_be_unsealed(tmp_path: Path) -> None:
     IdentityStore(tmp_path / "state", sealer=ReversingSealer()).save(_identity())
     with pytest.raises(IdentityError, match="encrypted on Windows"):
-        IdentityStore(tmp_path / "state").load()
+        IdentityStore(tmp_path / "state", sealer=None).load()
 
 
 @pytest.mark.parametrize("protected", [
@@ -118,7 +118,7 @@ def test_a_credential_this_user_cannot_decrypt_is_refused(tmp_path: Path, protec
 
 def test_nvidia_smi_is_only_taken_from_the_driver_install_locations() -> None:
     def present(*names: str) -> Any:
-        return lambda path: str(path) in names
+        return lambda path: path in {Path(name) for name in names}      # Path compares per OS rules
 
     env = {"SystemRoot": r"C:\Windows", "ProgramFiles": r"C:\Program Files"}
     system32 = str(Path(r"C:\Windows") / "System32" / "nvidia-smi.exe")
@@ -126,7 +126,7 @@ def test_nvidia_smi_is_only_taken_from_the_driver_install_locations() -> None:
     assert str(nvidia_smi_path("win32", env, present(system32, nvsmi))) == system32
     assert str(nvidia_smi_path("win32", env, present(nvsmi))) == nvsmi
     assert nvidia_smi_path("win32", env, present()) is None
-    assert str(nvidia_smi_path("linux", {}, present("/usr/bin/nvidia-smi"))) == "/usr/bin/nvidia-smi"
+    assert nvidia_smi_path("linux", {}, present("/usr/bin/nvidia-smi")) == Path("/usr/bin/nvidia-smi")
     assert nvidia_smi_path("darwin", {}, lambda path: True) is None
 
 
@@ -173,7 +173,7 @@ def test_nvidia_smi_gets_only_the_fixed_read_only_query() -> None:
     run = FakeRun(subprocess.CompletedProcess([], 0, "GPU, 8192, 6144, 12, 45, 30\n", ""))
     assert len(read_nvidia_gpus(Path("/usr/bin/nvidia-smi"), run=run)) == 1
     (args, kwargs), = run.calls
-    assert args == ["/usr/bin/nvidia-smi", f"--query-gpu={','.join(QUERY_FIELDS)}", "--format=csv,noheader,nounits"]
+    assert args == [str(Path("/usr/bin/nvidia-smi")), f"--query-gpu={','.join(QUERY_FIELDS)}", "--format=csv,noheader,nounits"]
     assert kwargs["timeout"] and "shell" not in kwargs and kwargs["stdin"] == subprocess.DEVNULL
 
 

@@ -33,7 +33,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional, Protocol
+from typing import Any, Literal, Optional, Protocol
 
 CREDENTIAL_FILE = "credential.json"
 CREDENTIAL_PREFIX = "aetherdev_"
@@ -65,6 +65,9 @@ class Sealer(Protocol):
     def unseal(self, data: bytes) -> bytes: ...
 
 
+_PLATFORM_DEFAULT: Any = object()
+
+
 def default_sealer() -> Optional[Sealer]:
     if os.name == "nt":
         from .windows import DpapiSealer
@@ -73,10 +76,12 @@ def default_sealer() -> Optional[Sealer]:
 
 
 class IdentityStore:
-    def __init__(self, state_dir: Path, sealer: Optional[Sealer] = None) -> None:
+    def __init__(self, state_dir: Path, sealer: Optional[Sealer] = _PLATFORM_DEFAULT) -> None:
+        """``sealer`` defaults to DPAPI on Windows and none elsewhere; ``None``
+        means the plain format protected only by file permissions."""
         self.state_dir = state_dir
         self.path = state_dir / CREDENTIAL_FILE
-        self.sealer = sealer or default_sealer()
+        self.sealer = default_sealer() if sealer is _PLATFORM_DEFAULT else sealer
 
     # ---------- folder ----------
 
