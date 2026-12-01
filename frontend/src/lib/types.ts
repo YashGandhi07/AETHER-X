@@ -137,6 +137,46 @@ export interface BenchmarkHistory {
   time_unit: "ms";
 }
 
+export interface ComparedExperiment {
+  experiment_id: string;
+  run_id: string;
+  workload: string;
+  input_size: number;
+  thread_count: number;
+  timestamp_utc: string;
+  iterations_per_sample: number;
+  statistics: Statistics;
+  coefficient_of_variation_percent: number | null;
+  samples_ms: number[];
+  cpu_model: string | null;
+  build_type: string;
+}
+
+export type ComparisonVerdict = "faster" | "slower" | "no_significant_difference" | "insufficient_samples";
+
+/** GET /benchmarks/compare. `result` is null when the two experiments cannot be compared. */
+export interface BenchmarkComparison {
+  baseline: ComparedExperiment;
+  candidate: ComparedExperiment;
+  comparable: boolean;
+  incompatibilities: string[];
+  differences: { category: "configuration" | "environment" | "engine_build"; field: string;
+    baseline: string | null; candidate: string | null }[];
+  result: {
+    median_difference_ms: number;
+    median_change_percent: number | null;
+    mean_difference_ms: number;
+    mean_change_percent: number | null;
+    /** Baseline median / candidate median: above 1 means the candidate is faster. */
+    speedup: number | null;
+    test: { method: "mann_whitney_exact" | "mann_whitney_normal"; p_value: number; alpha: number;
+      probability_candidate_faster: number } | null;
+    verdict: ComparisonVerdict;
+  } | null;
+  notes: string[];
+  time_unit: "ms";
+}
+
 export interface BenchmarkExperiment {
   status: "succeeded";
   run_id: string;

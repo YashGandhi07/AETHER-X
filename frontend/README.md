@@ -30,6 +30,7 @@ reporting for your user account (CI sets `NEXT_TELEMETRY_DISABLED=1`).
 | Devices `/devices` | this machine's identity, latest reading, hardware; capability list | `GET /system`, `GET /telemetry/current` (one reading per visit) |
 | Benchmarks `/benchmarks` | saved experiments with timing statistics | `GET /benchmarks` |
 | Experiment `/benchmarks/{id}` | statistics, every sample, configuration, run, host, engine build | `GET /benchmarks/{id}` |
+| Compare `/benchmarks/compare` | two like-for-like experiments side by side, the observed difference, a test of whether these runs differ, and its caveats | `GET /benchmarks`, `GET /benchmarks/compare` |
 | Telemetry History `/telemetry` | saved readings (chart and table), time-range filter | `GET /telemetry/history` |
 | Settings `/settings` | backend health, stream configuration, emergency-stop commands | `GET /health`, `GET /telemetry/stream/status` |
 

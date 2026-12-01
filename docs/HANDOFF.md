@@ -5,9 +5,9 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `ce959a8` (merge of PR #9), synced with GitHub.
-- Branch `feature/windows-agent`: 7 local commits on `main`, not pushed, no
-  PR yet. Working tree clean.
+- `main` at `f940320` (merge of PR #11), synced with GitHub.
+- `feature/windows-agent` (PR #10, open): `main` merged in, so the branch
+  holds both features. Not merged into `main`.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -21,53 +21,63 @@ milestones only. Last updated: 2026-12-01.
 | #7 | Section 6: desktop agent foundation (pairing, heartbeats, capability reports) | 2026-12-01 |
 | #8 | Agent security tests and security mutation testing (merge `a08274c`) | 2026-12-01 |
 | #9 | Handoff update after PR #8 (merge `ce959a8`) | 2026-12-01 |
+| #11 | Performance Investigator: compare two saved experiments (merge `f940320`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
-## 3. Current task — Section 7A: Windows agent (complete, awaiting review)
+## 3. Open work: Section 7A, Windows agent (PR #10)
 
-Commits on `feature/windows-agent`:
-- `851bcbd` feat(agent): Windows support. The credential is encrypted with
-  DPAPI for the current user, and unencrypted or undecryptable credentials
-  are refused, as are junction state folders. Fixes the Windows instance
-  lock. Ctrl+Break, closing the console, log-off and shutdown all stop the
-  agent cleanly; the CPU name comes from the registry.
-- `9aa54d7` feat(api): heartbeats accept up to 8 NVIDIA GPUs (name, VRAM
-  total/free, utilization, temperature, power draw), each optional and
-  range-checked, with a matching `telemetry.gpu` capability. No migration.
-- `1967002` feat(agent): NVIDIA readings via a fixed, read-only
-  `nvidia-smi --query-gpu`, run only from the driver's install folder. Adds
-  `python -m aether_agent probe` (prints readings and contacts no server).
-- `b7af6a8` feat(frontend): GPU readings on the Devices page.
-- `8eed8e7` ci: `windows-latest` job running `tests/test_agent_windows.py`.
-- `36e0dd9` docs(agent): README/SECURITY, plus steps for a Windows PC.
-- docs: this handoff.
+Commits: `851bcbd` Windows support with a DPAPI-protected credential,
+`9aa54d7` API accepts NVIDIA GPU readings, `1967002` agent GPU readings and
+an offline `probe` command, `b7af6a8` GPU readings on the Devices page,
+`8eed8e7` Windows CI job, `36e0dd9` docs, and `7795ec1` Windows test fixes
+(found by the first Windows CI run). Then a merge of `main`.
 
-Mutation testing found a real gap: a credential file holding both a valid
-encrypted credential and a plaintext copy was not tested. A test for it
-was added.
+Failure scenarios covered by tests:
+- Credential: plaintext where encryption is required, or next to a valid
+  sealed copy; foreign, damaged or unknown-scheme ciphertext; DPAPI
+  tampering (Windows CI); junction or symlinked state folders; a second
+  agent instance.
+- GPU readings: no driver or a non-standard path; nvidia-smi non-zero exit,
+  timeout or missing; `[N/A]`/`[Not Supported]`; implausible, NaN or
+  infinite values; malformed rows; more than 8 GPUs.
+- API refuses: GPU readings and capability that don't match; more than 8
+  GPUs; non-NVIDIA vendor; free above total; out-of-range values; control
+  characters; unknown fields.
 
-Remaining:
-- Push and open a PR (needs approval). The Windows CI job has never run yet.
-- Run on the real Windows PC (README, "Trying the agent on a Windows PC").
-  Until then, Windows and GPU support are unit-tested only.
+Not verified: any run on a real Windows PC or NVIDIA GPU (RTX 4060 Ti
+probe pending); console-close, log-off and shutdown handling (no automated
+test); full pairing on Windows (needs the server on that PC); Linux paths.
 
-## 4. Latest verified test results (2026-12-01, local, macOS)
+## 4. Performance Investigator (merged, PR #11)
 
-- Python (full suite, integration and database required): 710 passed,
-  4 skipped (Win32-only tests), 0 failed.
+- `GET /api/v1/benchmarks/compare` and the `/benchmarks/compare` page.
+- Only the same workload and input size are compared.
+- Observed change and speedup come from the stored statistics. A two-sided
+  Mann-Whitney U test on the samples says whether these two runs differ.
+  The notes say that samples within a run are not independent, so p
+  understates the uncertainty and a verdict is not a reliable change.
+- Real data: two identical-settings `row_sums_row_major` runs, 0.4139 →
+  0.4028 ms (−2.68 %), p = 0.010, reported as run-to-run variation.
+- Limits: like-for-like only; newest 100 selectable; no sample chart.
+
+## 5. Latest verified results
+
+Local, macOS, merged `feature/windows-agent` + `main`, 2026-12-01:
+- Python, full suite with integration and database required: 736 passed,
+  4 skipped, 0 failed. The 4 skips are Win32-only tests; they ran and
+  passed in Windows CI.
 - C++: 4/4 passed.
-- Frontend: lint, typecheck and build passed; unit 70/70; Playwright 23 passed,
-  1 skipped (desktop-only keyboard test).
-- Security mutation run: 34/34 detected (32 existing, 2 new), 0 survived.
-- `probe` on this Mac: real CPU and memory readings, no GPUs (as expected).
-- Development database row counts were unchanged by all runs.
-- Not run: the Windows CI job; the Windows PC; `alembic check` (no migrations).
+- Frontend: lint, typecheck and build passed; 74/74 unit tests;
+  Playwright 25 passed, 1 skipped (keyboard test, desktop-only by design).
+- Dev database unchanged. Mutation run not repeated (no security change).
 
-## 5. Pull requests and CI
-
-- No open pull requests. PR #9 CI passed (Python 674, C++ 4/4, frontend
-  69 unit and 23 browser tests).
+CI:
+- PR #11 passed: Python 700, frontend 73 unit and 25 browser tests.
+- PR #10 on `7795ec1`: Windows 29/29 passed, frontend passed. The macOS job
+  was cancelled three times by GitHub before starting ("not acquired by
+  Runner … after multiple attempts", macOS arm64 capacity). It has never
+  run on this branch, so it is not counted as passed.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -80,10 +90,10 @@ From `backend/SECURITY.md` ("Remaining threats and limitations"):
 - Local processes running as the user, and the `aether_x_app` DB role, are
   inside the trust boundary.
 - No second factor, passkeys or lockout notifications.
-- Agent run on macOS only. Windows code is unit-tested; it has not yet run
-  on GitHub's Windows runner or on a real PC. DPAPI does not protect against
-  programs running as the same Windows user. GPU readings are NVIDIA only
-  and tested against recorded output, not real hardware.
+- Agent run on macOS only. Windows code passes on GitHub's Windows runner
+  but has not run on a real PC. DPAPI does not protect against programs
+  running as the same Windows user. GPU readings are NVIDIA only and tested
+  against recorded output, not real hardware.
 - A Windows PC can only pair with a server on that same PC (loopback).
   Cross-device use needs TLS, certificate pinning or a trusted CA, real
   per-client rate-limit keys, and a review of the local-only exemptions.
@@ -97,5 +107,13 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. Waiting for approval to push `feature/windows-agent` and open
-its PR. Sections after 7A have not been started.
+None approved. PR #10 needs:
+1. a passing macOS CI job on the merged branch;
+2. the RTX 4060 Ti probe on the real PC, and a review of real-hardware
+   limitations;
+3. approval to merge.
+
+Proposed, not implemented: an Ubuntu CI job for Python and database tests
+(less dependence on macOS runners); needs a trial run first.
+
+Not started: 7B, Windows networking, remote control, GPU stress, iPhone app.

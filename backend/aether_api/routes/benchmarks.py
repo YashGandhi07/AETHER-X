@@ -3,6 +3,7 @@
     POST /api/v1/benchmarks/run               run one workload and save the result
     GET  /api/v1/benchmarks                   saved experiments, paginated
     GET  /api/v1/benchmarks/{experiment_id}   one saved experiment with its samples
+    GET  /api/v1/benchmarks/compare           compare two saved experiments (read-only)
 
 All routes are localhost-only (see ``access``); execution can also be
 disabled with AETHER_ENABLE_BENCHMARKS=0.
@@ -16,10 +17,12 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 
 from ..benchmarks import BenchmarkService
+from ..comparison import compare
 from ..errors import AccessDeniedError
 from ..models import (
     MAX_HISTORY_OFFSET,
     MAX_HISTORY_PAGE_SIZE,
+    BenchmarkComparisonResponse,
     BenchmarkHistoryResponse,
     BenchmarkRunRequest,
     BenchmarkRunResponse,
@@ -98,3 +101,22 @@ def get_benchmark(experiment_id: uuid.UUID,
     if saved is None:
         raise HTTPException(status_code=404, detail="Experiment not found.")
     return saved
+
+
+@router.get(
+    "/compare",
+    response_model=BenchmarkComparisonResponse,
+    summary="Compare two saved experiments (localhost only, read-only)",
+    dependencies=[Depends(require_local_access)],
+    responses={404: {"model": ErrorResponse}, **_READ_ERRORS},
+)
+def compare_benchmarks(baseline: uuid.UUID, candidate: uuid.UUID,
+                       store: Annotated[BenchmarkStore, Depends(get_benchmark_store)],
+                       ) -> BenchmarkComparisonResponse:
+    runs = []
+    for side, experiment_id in (("baseline", baseline), ("candidate", candidate)):
+        saved = store.get(experiment_id)
+        if saved is None:
+            raise HTTPException(status_code=404, detail=f"The {side} experiment was not found.")
+        runs.append(saved)
+    return compare(*runs)

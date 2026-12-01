@@ -5,6 +5,7 @@ import type {
   ActionState,
   ActionType,
   ApiErrorBody,
+  BenchmarkComparison,
   BenchmarkExperiment,
   BenchmarkHistory,
   RegisteredDevice,
@@ -110,6 +111,8 @@ export const api = {
     getJson<BenchmarkHistory>(`/benchmarks?limit=${limit}&offset=${offset}`, signal),
   benchmark: (experimentId: string, signal?: AbortSignal) =>
     getJson<BenchmarkExperiment>(`/benchmarks/${encodeURIComponent(experimentId)}`, signal),
+  compareBenchmarks: (baseline: string, candidate: string, signal?: AbortSignal) =>
+    getJson<BenchmarkComparison>(`/benchmarks/compare?${new URLSearchParams({ baseline, candidate })}`, signal),
 
   // ---------- owner session ----------
   session: (signal?: AbortSignal) => getJson<Session>("/auth/session", signal),

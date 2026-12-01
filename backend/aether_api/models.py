@@ -184,6 +184,60 @@ class BenchmarkHistoryResponse(_Response):
     time_unit: Literal["ms"]
 
 
+class ComparedExperimentModel(_Response):
+    experiment_id: str
+    run_id: str
+    workload: str
+    input_size: int
+    thread_count: int
+    timestamp_utc: str
+    iterations_per_sample: int
+    statistics: StatisticsModel
+    coefficient_of_variation_percent: Optional[float] = Field(
+        description="stddev / mean; null for a single sample")
+    samples_ms: list[float]
+    cpu_model: Optional[str]
+    build_type: str
+
+
+class ComparisonDifferenceModel(_Response):
+    category: Literal["configuration", "environment", "engine_build"]
+    field: str
+    baseline: Optional[str]
+    candidate: Optional[str]
+
+
+class ComparisonTestModel(_Response):
+    method: Literal["mann_whitney_exact", "mann_whitney_normal"]
+    p_value: float = Field(description="two-sided")
+    alpha: float
+    probability_candidate_faster: float = Field(
+        description="share of (baseline, candidate) sample pairs where the candidate sample is faster; "
+                    "ties count half")
+
+
+class ComparisonResultModel(_Response):
+    median_difference_ms: float = Field(description="candidate minus baseline; negative means faster")
+    median_change_percent: Optional[float]
+    mean_difference_ms: float
+    mean_change_percent: Optional[float]
+    speedup: Optional[float] = Field(description="baseline median / candidate median; above 1 means faster")
+    test: Optional[ComparisonTestModel] = Field(description="null when either side has too few samples")
+    verdict: Literal["faster", "slower", "no_significant_difference", "insufficient_samples"]
+
+
+class BenchmarkComparisonResponse(_Response):
+    baseline: ComparedExperimentModel
+    candidate: ComparedExperimentModel
+    comparable: bool
+    incompatibilities: list[str] = Field(description="why the two cannot be compared; empty when comparable")
+    differences: list[ComparisonDifferenceModel] = Field(
+        description="settings that differ between the two experiments")
+    result: Optional[ComparisonResultModel] = Field(description="null when not comparable")
+    notes: list[str]
+    time_unit: Literal["ms"]
+
+
 # ---------- live telemetry ----------
 
 
