@@ -258,6 +258,8 @@ class Agent:
             value = getattr(reading, key)
             if value is not None:
                 body[key] = round(float(value), 3)
+        if reading.gpus:
+            body["gpus"] = [gpu.as_report() for gpu in reading.gpus]
         return self.transport.post("/devices/self/heartbeat", body, identity.credential)
 
     def _goodbye(self, identity: Identity) -> None:
