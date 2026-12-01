@@ -1,0 +1,393 @@
+[
+  {
+    "id": "csrf-check",
+    "breaks": "CSRF token check on state-changing requests",
+    "file": "aether_api/routes/access.py",
+    "find": "if not csrf_matches(token, request.headers.get(CSRF_HEADER)):",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_auth.py",
+      "tests/api/test_security_boundaries.py",
+      "-k",
+      "csrf or same_origin_script"
+    ]
+  },
+  {
+    "id": "browser-write-rule",
+    "breaks": "browser writes to local endpoints need a session",
+    "file": "aether_api/routes/access.py",
+    "find": "    if current_session(request) is None:\n        raise AccessDeniedError(\"browser_write_not_allowed\"",
+    "replace": "    if False:\n        raise AccessDeniedError(\"browser_write_not_allowed\"",
+    "tests": [
+      "tests/api/test_auth.py",
+      "tests/api/test_telemetry_safety.py",
+      "-k",
+      "browser"
+    ]
+  },
+  {
+    "id": "loopback-only",
+    "breaks": "refusing non-loopback clients",
+    "file": "aether_api/routes/access.py",
+    "find": "    if not _is_loopback(request.client.host if request.client else None):",
+    "replace": "    if False:",
+    "tests": [
+      "tests/api/test_agent_security.py",
+      "tests/api/test_auth.py",
+      "-k",
+      "non_loopback or remote"
+    ]
+  },
+  {
+    "id": "origin-allowlist",
+    "breaks": "refusing browser origins outside the allowlist",
+    "file": "aether_api/routes/access.py",
+    "find": "    if origin is not None and origin not in request.app.state.settings.cors_origins:",
+    "replace": "    if False:",
+    "tests": [
+      "tests/api/test_security_boundaries.py",
+      "-k",
+      "other_origins"
+    ]
+  },
+  {
+    "id": "csrf-token-in-reads",
+    "breaks": "CSRF token never returned by GET /auth/session",
+    "file": "aether_api/routes/auth.py",
+    "find": "    return _session_response(info)\n",
+    "replace": "    return _session_response(info, csrf_token_for(request.cookies[SESSION_COOKIE]))\n",
+    "tests": [
+      "tests/api/test_security_boundaries.py",
+      "-k",
+      "never_contains or same_origin_script"
+    ]
+  },
+  {
+    "id": "unlock-password",
+    "breaks": "unlock requires the password",
+    "file": "aether_api/routes/auth.py",
+    "find": "if not auth.verify_owner_password(info, body.password, client_host(request), event=\"auth.unlock\"):",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_security_boundaries.py",
+      "-k",
+      "unlock or same_origin_script"
+    ]
+  },
+  {
+    "id": "session-idle-expiry",
+    "breaks": "sessions end after inactivity",
+    "file": "aether_api/auth.py",
+    "find": "if now >= row.expires_at or now >= row.last_seen_at + self._idle:",
+    "replace": "if now >= row.expires_at:",
+    "tests": [
+      "tests/api/test_auth.py",
+      "-k",
+      "inactivity"
+    ]
+  },
+  {
+    "id": "session-absolute-expiry",
+    "breaks": "sessions end at their absolute lifetime",
+    "file": "aether_api/auth.py",
+    "find": "if now >= row.expires_at or now >= row.last_seen_at + self._idle:",
+    "replace": "if now >= row.last_seen_at + self._idle:",
+    "tests": [
+      "tests/api/test_auth.py",
+      "-k",
+      "absolute"
+    ]
+  },
+  {
+    "id": "rate-limit-lock",
+    "breaks": "atomic attempt reservation (advisory lock)",
+    "file": "aether_api/rate_limit.py",
+    "find": "                session.execute(text(\"SELECT pg_advisory_xact_lock(hashtextextended(:k, 0))\"),\n                                {\"k\": f\"aether-rate:{scope}:{rule.key}\"})",
+    "replace": "                pass",
+    "tests": [
+      "tests/api/test_security_boundaries.py",
+      "-k",
+      "parallel"
+    ]
+  },
+  {
+    "id": "failed-guess-released",
+    "breaks": "failed password guesses stay counted",
+    "file": "aether_api/auth.py",
+    "find": "        if ok:\n            reservation.release()",
+    "replace": "        reservation.release()",
+    "tests": [
+      "tests/api/test_security_boundaries.py",
+      "-k",
+      "unlock_guesses"
+    ]
+  },
+  {
+    "id": "owner-terminal-only",
+    "breaks": "owner passwords only from an interactive terminal",
+    "file": "aether_api/manage.py",
+    "find": "    if not _interactive():\n        raise NotInteractiveError()",
+    "replace": "    pass",
+    "tests": [
+      "tests/api/test_manage.py",
+      "-k",
+      "terminal or piped"
+    ]
+  },
+  {
+    "id": "pairing-row-lock",
+    "breaks": "pairing codes consumed under a row lock",
+    "file": "aether_api/devices.py",
+    "find": "DevicePairing.code_digest == security.digest(normalized)).with_for_update())",
+    "replace": "DevicePairing.code_digest == security.digest(normalized)))",
+    "tests": [
+      "tests/api/test_devices.py",
+      "-k",
+      "concurrent"
+    ]
+  },
+  {
+    "id": "pending-device-refused",
+    "breaks": "credentials of unapproved devices are refused",
+    "file": "aether_api/devices.py",
+    "find": "            if device.state == DeviceState.PENDING:",
+    "replace": "            if False:",
+    "tests": [
+      "tests/api/test_devices.py",
+      "tests/api/test_agent_protocol.py",
+      "-k",
+      "explicit_confirmation or pending"
+    ]
+  },
+  {
+    "id": "revocation-destroys-credential",
+    "breaks": "revocation destroys the credential digest",
+    "file": "aether_api/devices.py",
+    "find": "device.state, device.credential_digest = DeviceState.REVOKED, None",
+    "replace": "device.state, device.credential_digest = DeviceState.REVOKED, device.credential_digest",
+    "tests": [
+      "tests/api/test_devices.py",
+      "-k",
+      "revocation"
+    ]
+  },
+  {
+    "id": "approval-required",
+    "breaks": "sensitive actions wait for approval",
+    "file": "aether_api/actions.py",
+    "find": "                if spec.sensitive:",
+    "replace": "                if False:",
+    "tests": [
+      "tests/api/test_actions.py",
+      "-k",
+      "sensitive_action_waits"
+    ]
+  },
+  {
+    "id": "action-handoff-lock",
+    "breaks": "each action handed to exactly one poll",
+    "file": "aether_api/actions.py",
+    "find": ".limit(1).with_for_update(skip_locked=True))",
+    "replace": ".limit(1))",
+    "tests": [
+      "tests/api/test_actions.py",
+      "-k",
+      "concurrent_polls"
+    ]
+  },
+  {
+    "id": "heartbeat-replay",
+    "breaks": "replayed or reordered messages refused",
+    "file": "aether_api/devices.py",
+    "find": "        if device.last_heartbeat_seq is not None and seq <= device.last_heartbeat_seq:",
+    "replace": "        if False:",
+    "tests": [
+      "tests/api/test_agent_protocol.py",
+      "tests/api/test_agent_security.py",
+      "-k",
+      "replay or sequence"
+    ]
+  },
+  {
+    "id": "heartbeat-freshness",
+    "breaks": "messages far from the server clock refused",
+    "file": "aether_api/devices.py",
+    "find": "        if abs((now - sent_at).total_seconds()) > MAX_CLOCK_SKEW_S:",
+    "replace": "        if False:",
+    "tests": [
+      "tests/api/test_agent_protocol.py",
+      "tests/api/test_agent_security.py",
+      "-k",
+      "far_from or expired"
+    ]
+  },
+  {
+    "id": "heartbeat-rate",
+    "breaks": "heartbeats limited to one per 10 s",
+    "file": "aether_api/devices.py",
+    "find": "            if device.last_report_at is not None and \\",
+    "replace": "            if False and \\",
+    "tests": [
+      "tests/api/test_agent_protocol.py",
+      "-k",
+      "rate_limited"
+    ]
+  },
+  {
+    "id": "heartbeat-platform",
+    "breaks": "reported OS must match the paired platform",
+    "file": "aether_api/devices.py",
+    "find": "            if platform != device.platform:",
+    "replace": "            if False:",
+    "tests": [
+      "tests/api/test_agent_protocol.py",
+      "-k",
+      "platform"
+    ]
+  },
+  {
+    "id": "body-size-limit",
+    "breaks": "request bodies over 64 KiB refused",
+    "file": "aether_api/body_limit.py",
+    "find": "            if size < 0 or size > self.max_bytes:",
+    "replace": "            if False:",
+    "tests": [
+      "tests/api/test_agent_protocol.py",
+      "-k",
+      "oversized"
+    ]
+  },
+  {
+    "id": "agent-instance-lock",
+    "breaks": "one agent per state folder",
+    "file": "aether_agent/lifecycle.py",
+    "find": "                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)",
+    "replace": "                pass",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "only_one"
+    ]
+  },
+  {
+    "id": "agent-paired-server",
+    "breaks": "credential only sent to the server that issued it",
+    "file": "aether_agent/lifecycle.py",
+    "find": "        if identity.server_url != self.config.server_url:",
+    "replace": "        if False:",
+    "tests": [
+      "tests/test_agent_storage_security.py",
+      "-k",
+      "other_than or other_port"
+    ]
+  },
+  {
+    "id": "agent-duplicate-pairing",
+    "breaks": "a paired computer cannot pair again",
+    "file": "aether_agent/lifecycle.py",
+    "find": "        if self.store.exists():\n            raise AgentError",
+    "replace": "        if False:\n            raise AgentError",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "twice"
+    ]
+  },
+  {
+    "id": "agent-stops-when-revoked",
+    "breaks": "the agent stops on 401",
+    "file": "aether_agent/lifecycle.py",
+    "find": "        if reply.status == 401:\n            logger.error",
+    "replace": "        if False:\n            logger.error",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "revocation"
+    ]
+  },
+  {
+    "id": "agent-credential-permissions",
+    "breaks": "a credential readable by others is refused",
+    "file": "aether_agent/identity.py",
+    "find": "        if os.name == \"posix\" and info.st_mode & 0o077:\n            raise IdentityError",
+    "replace": "        if False:\n            raise IdentityError",
+    "tests": [
+      "tests/test_agent.py",
+      "tests/test_agent_storage_security.py",
+      "-k",
+      "unsafe or readable_by_others"
+    ]
+  },
+  {
+    "id": "agent-folder-tightened",
+    "breaks": "a loose state folder is tightened to 0700",
+    "file": "aether_agent/identity.py",
+    "find": "            os.chmod(self.state_dir, 0o700)",
+    "replace": "            pass",
+    "tests": [
+      "tests/test_agent_storage_security.py",
+      "-k",
+      "tightened"
+    ]
+  },
+  {
+    "id": "agent-symlink-folder",
+    "breaks": "a symlinked state folder is refused",
+    "file": "aether_agent/identity.py",
+    "find": "        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):",
+    "replace": "        if False:",
+    "tests": [
+      "tests/test_agent_storage_security.py",
+      "-k",
+      "symlinked_state_folder"
+    ]
+  },
+  {
+    "id": "agent-git-guard",
+    "breaks": "credentials never inside a Git repository",
+    "file": "aether_agent/identity.py",
+    "find": "    for parent in [path.resolve(), *path.resolve().parents]:",
+    "replace": "    for parent in []:",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "git"
+    ]
+  },
+  {
+    "id": "agent-no-redirects",
+    "breaks": "the agent never follows redirects",
+    "file": "aether_agent/transport.py",
+    "find": "urllib.request.ProxyHandler({}), _NoRedirect())",
+    "replace": "urllib.request.ProxyHandler({}))",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "redirect"
+    ]
+  },
+  {
+    "id": "agent-no-env-proxy",
+    "breaks": "environment proxies are ignored",
+    "file": "aether_agent/transport.py",
+    "find": "urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())",
+    "replace": "urllib.request.build_opener(_NoRedirect())",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "credential_only"
+    ]
+  },
+  {
+    "id": "agent-loopback-only",
+    "breaks": "the agent only talks to a server on this computer",
+    "file": "aether_agent/config.py",
+    "find": "    if not loopback:\n        raise ConfigError",
+    "replace": "    if False:\n        raise ConfigError",
+    "tests": [
+      "tests/test_agent.py",
+      "-k",
+      "other_servers"
+    ]
+  }
+]

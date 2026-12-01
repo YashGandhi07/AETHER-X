@@ -335,6 +335,29 @@ schema). It needs that database to exist with the same grants as
 both databases, grants) in a new, throwaway cluster; CI uses it so that no
 database test is skipped there (`AETHER_REQUIRE_DATABASE=1`).
 
+### Security mutation testing (optional, developer-only)
+
+`tools/mutation.py` breaks one security protection at a time (CSRF, session
+expiry, rate-limit locking, loopback-only access, replay checks, credential
+storage rules, the agent's network restrictions and more: see
+`tools/security_mutants.json`) and checks that the tests meant to guard it
+fail. It is not part of CI.
+
+```bash
+cd backend
+.venv/bin/python -m tools.mutation --list                 # what it would break
+.venv/bin/python -m tools.mutation                        # all mutants, a few minutes
+.venv/bin/python -m tools.mutation --only csrf-check      # selected mutants
+```
+
+Every mutation is applied to a temporary copy of `backend/` outside the
+repository and undone before the next; the copy is deleted afterwards and the
+real files are hash-checked to prove they never changed. Tests run against the
+`*_test` database only. A mutant that survives (its tests still pass with the
+protection broken) makes the run exit non-zero. `tests/test_mutation_tool.py`
+(part of the normal suite) fails whenever a protection's code moves, so the
+manifest cannot silently go stale.
+
 ## Hardware telemetry (`aether_telemetry`)
 
 `collect()` returns one `TelemetrySnapshot` of this machine, read through psutil:

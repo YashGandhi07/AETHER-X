@@ -97,7 +97,10 @@ The desktop agent (`aether_agent`, see the backend README) is the device
 side. Its credential is a `0600` file in a `0700` per-user folder outside any
 repository; it never prints or logs it, follows no redirects and ignores
 proxy settings, so the credential only goes to the configured server, which
-must be on this machine for now.
+must be on this machine for now. Before any request that carries the
+credential (heartbeats and the approval wait), the agent checks that the
+configured server is exactly the one that issued it (scheme, host spelling
+and port), so a mistyped `--server` can never receive it.
 
 **Heartbeat protocol**: each message carries a strictly increasing sequence
 number (replays and reordering get `409 message_replayed`) and a send time

@@ -155,6 +155,7 @@ class Agent:
                           poll_s: float = APPROVAL_POLL_S) -> Literal["approved", "rejected", "timeout", "stopped"]:
         """Polls with a light authenticated request until the owner approves."""
         identity = self.store.load()
+        self._check_server(identity)
         if identity.state == "paired":
             return "approved"
         deadline = time.monotonic() + timeout_s
@@ -181,8 +182,7 @@ class Agent:
                 identity = self.store.load()
             except IdentityError:
                 return "not_paired"
-            if identity.server_url != self.config.server_url:
-                raise AgentError(f"This identity belongs to {identity.server_url}, not {self.config.server_url}.")
+            self._check_server(identity)
             backoff = Backoff(self.config.max_backoff_s)
             outcome: RunOutcome = "stopped"
             try:
@@ -229,6 +229,13 @@ class Agent:
         delay = backoff.next_delay(reply.retry_after_s)
         logger.warning("heartbeat refused (HTTP %s, %s); retrying in %.0f s", reply.status, code, delay)
         return delay, None
+
+    def _check_server(self, identity: Identity) -> None:
+        """The credential is only ever sent to the server that issued it (exact
+        scheme, host spelling and port), whatever the command line says."""
+        if identity.server_url != self.config.server_url:
+            raise AgentError(f"This identity belongs to {identity.server_url}, not {self.config.server_url}; "
+                             "refusing to send its credential elsewhere.")
 
     def _next_seq(self) -> int:
         with self._seq_lock:
