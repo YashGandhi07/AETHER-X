@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 import signal
 import sys
 import threading
@@ -22,15 +23,17 @@ from typing import Any, Optional, Sequence
 
 from .config import DEFAULT_INTERVAL_S, DEFAULT_SERVER, AgentConfig, ConfigError, default_state_dir
 from .identity import IdentityError, IdentityStore, describe
-from .lifecycle import Agent, AgentError
+from .lifecycle import GOODBYE_TIMEOUT_S, Agent, AgentError
 from .transport import Response
 
 
 def _stop_on_signals(stop: threading.Event) -> None:
     def handle(signum: int, frame: Any) -> None:
         stop.set()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(sig, handle)
+    # SIGBREAK is Ctrl+Break in a Windows console; it does not exist elsewhere.
+    for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGBREAK", None)):
+        if sig is not None:
+            signal.signal(sig, handle)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -64,7 +67,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                   else "There was no local credential.")
             return 0
 
-        stop = threading.Event()
+        finished = threading.Event()
+        if os.name == "nt":
+            from .windows import SlicedStopEvent, stop_on_console_close
+            stop: threading.Event = SlicedStopEvent()
+            stop_on_console_close(stop, finished, grace_s=GOODBYE_TIMEOUT_S + 1)
+        else:
+            stop = threading.Event()
         _stop_on_signals(stop)
         if args.command == "pair":
             print("Create a pairing code on the dashboard's Devices page (signed in as the owner).")
@@ -87,7 +96,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 logging.info("heartbeat accepted (status: %s)", reply.body.get("status"))
 
         print(f"AETHER X agent {describe(store.load()) if store.exists() else ''}; Ctrl-C to stop.")
-        outcome = agent.run(stop, on_beat=on_beat)
+        try:
+            outcome = agent.run(stop, on_beat=on_beat)
+        finally:
+            finished.set()          # lets a Windows console-close handler return
         print({"stopped": "Stopped.", "revoked": "This device was revoked or is unknown to the server. "
                                                   "Run 'forget', then pair again if wanted.",
                "rejected": "The server refused the agent's messages; see the log above.",

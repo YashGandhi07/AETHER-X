@@ -59,9 +59,20 @@ def _cpu_model(family: str) -> Optional[str]:
                 if line.lower().startswith("model name"):
                     return line.split(":", 1)[1].strip()
             return None
+        if family == "windows":
+            return _windows_cpu_name()
         return platform.processor() or None
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, ImportError, subprocess.SubprocessError, ValueError):
         return None
+
+
+def _windows_cpu_name() -> Optional[str]:
+    """The marketing name Windows shows in Task Manager (platform.processor()
+    only gives "Intel64 Family 6 Model ..."). Read-only registry access."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+        value, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+    return str(value) if value else None
 
 
 def _os_version(family: str) -> Optional[str]:

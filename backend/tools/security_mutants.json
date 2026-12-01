@@ -389,5 +389,29 @@
       "-k",
       "other_servers"
     ]
+  },
+  {
+    "id": "agent-junction-folder",
+    "breaks": "a junction state folder is refused (Windows)",
+    "file": "aether_agent/identity.py",
+    "find": "        if self.state_dir.is_junction():",
+    "replace": "        if False:",
+    "tests": [
+      "tests/test_agent_windows.py",
+      "-k",
+      "junction"
+    ]
+  },
+  {
+    "id": "agent-sealed-credential-required",
+    "breaks": "an unencrypted credential is refused on Windows",
+    "file": "aether_agent/identity.py",
+    "find": "        if \"credential\" in data or not isinstance(protected, dict)",
+    "replace": "        if not isinstance(protected, dict)",
+    "tests": [
+      "tests/test_agent_windows.py",
+      "-k",
+      "plain_credential_is_refused"
+    ]
   }
 ]
