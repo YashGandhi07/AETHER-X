@@ -17,7 +17,7 @@ There is no endpoint that creates an account: run
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request, Response
 
@@ -42,10 +42,15 @@ def _session_response(info: SessionInfo, csrf_token: str | None = None) -> Sessi
                            csrf_token=csrf_token)
 
 
+def _secure_cookie(request: Request, settings: Any) -> bool:
+    """Secure whenever the request itself came over HTTPS, or when configured."""
+    return bool(settings.session_cookie_secure or request.url.scheme == "https")
+
+
 def _clear_cookie(response: Response, request: Request) -> None:
     settings = request.app.state.settings
     response.delete_cookie(SESSION_COOKIE, path=SESSION_COOKIE_PATH, httponly=True, samesite="strict",
-                           secure=settings.session_cookie_secure)
+                           secure=_secure_cookie(request, settings))
 
 
 @router.get("/session", response_model=SessionResponse,
@@ -75,7 +80,7 @@ def login(body: LoginRequest, request: Request, response: Response,
     response.headers["Cache-Control"] = "no-store"
     response.set_cookie(SESSION_COOKIE, created.token, max_age=settings.session_max_age_s,
                         path=SESSION_COOKIE_PATH, httponly=True, samesite="strict",
-                        secure=settings.session_cookie_secure)
+                        secure=_secure_cookie(request, settings))
     return _session_response(created.info, created.csrf_token)
 
 

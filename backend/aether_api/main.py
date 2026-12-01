@@ -151,6 +151,9 @@ def create_app(settings: Optional[Settings] = None,
         response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
+        if request.url.scheme == "https":
+            # Browsers then refuse plain HTTP to this host for a year.
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
         # Path only: query strings may carry data that does not belong in logs.
         access_log.info("request", extra={"fields": {
             "request_id": request_id, "method": request.method, "path": request.url.path,

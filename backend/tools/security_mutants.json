@@ -460,5 +460,41 @@
       "-k",
       "policy"
     ]
+  },
+  {
+    "id": "listener-every-network",
+    "breaks": "0.0.0.0 and :: listeners are refused",
+    "file": "aether_api/listener.py",
+    "find": "        if address.is_unspecified:",
+    "replace": "        if False:",
+    "tests": [
+      "tests/api/test_lan_readiness.py",
+      "-k",
+      "unsafe_listeners"
+    ]
+  },
+  {
+    "id": "listener-lan-gate",
+    "breaks": "a LAN listener cannot be started in this version",
+    "file": "aether_api/listener.py",
+    "find": "    if not listener.loopback and not LAN_LISTENER_AVAILABLE:",
+    "replace": "    if False:",
+    "tests": [
+      "tests/api/test_lan_readiness.py",
+      "-k",
+      "cannot_start or never_starts"
+    ]
+  },
+  {
+    "id": "secure-cookie-https",
+    "breaks": "the session cookie is Secure over HTTPS",
+    "file": "aether_api/routes/auth.py",
+    "find": "return bool(settings.session_cookie_secure or request.url.scheme == \"https\")",
+    "replace": "return bool(settings.session_cookie_secure)",
+    "tests": [
+      "tests/api/test_lan_readiness.py",
+      "-k",
+      "secure_over_https"
+    ]
   }
 ]
