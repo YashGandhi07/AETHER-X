@@ -101,14 +101,16 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. Section 7B needs review and approval to push.
-Pending real-hardware verification (none done yet):
-- the RTX 4060 Ti `probe`, compared with `nvidia-smi`;
-- Windows pairing on the real PC;
-- console-close, log-off and shutdown behaviour on Windows;
-- MacBook-to-Windows over the LAN: not enabled; SECURITY.md 7B lists what
-  it requires.
+None approved beyond reviewing the 7B PR. Outstanding, none done yet:
+1. RTX 4060 Ti `probe` on the real PC, compared with `nvidia-smi`.
+2. Windows pairing and console-close/log-off/shutdown testing.
+3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
+4. Native iPhone application.
+5. Remote desktop and authorized file access.
+6. Remote wake and power management for supported hardware.
+7. Remote game streaming.
+8. CUDA/Triton performance optimization.
+9. ML-guided optimization and reproducible reports.
+10. Final cross-platform testing and security review.
 
 Optional: an Ubuntu CI job for Python/database tests (needs a trial run).
-
-Not started: 7B, Windows networking, remote control, GPU stress, iPhone app.

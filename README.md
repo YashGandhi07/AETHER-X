@@ -98,11 +98,18 @@ Implemented:
 
 Pending:
 
-- [ ] Real Windows PC checks: the RTX 4060 Ti `probe`, pairing, and
-      console-close, log-off and shutdown handling.
-- [ ] Cross-device access over the LAN (see `backend/SECURITY.md`, Section
-      7B, for what it requires).
-- [ ] Remote desktop, game streaming, power management, the iPhone app.
+- [ ] Physical RTX 4060 Ti verification (`probe` compared with `nvidia-smi`).
+- [ ] Windows pairing and console-close, log-off and shutdown testing on a
+      real PC.
+- [ ] Secure LAN connectivity and TLS certificate provisioning (see
+      `backend/SECURITY.md`, Section 7B, for what it requires).
+- [ ] Native iPhone application.
+- [ ] Remote desktop and authorized file access.
+- [ ] Remote wake and power management for supported hardware.
+- [ ] Remote game streaming.
+- [ ] CUDA/Triton performance optimization.
+- [ ] ML-guided optimization and reproducible reports.
+- [ ] Final cross-platform testing and security review.
 
 Not started yet: `gpu/`, `ml/` and `infra/` are placeholders. `docs/`
 holds the project handoff (`docs/HANDOFF.md`).
