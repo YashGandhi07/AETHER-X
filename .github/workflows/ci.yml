@@ -98,6 +98,58 @@ jobs:
           AETHER_REQUIRE_DATABASE: "1"
         run: python -m pytest backend
 
+  backend-linux:
+    name: Backend and C++ engine (Linux)
+    # The same C++, migration and Python checks as the macOS job, on Ubuntu
+    # runners, which are rarely short of capacity. It complements the macOS
+    # job rather than replacing it: macOS-only code (the sysctl CPU name, the
+    # IOPlatformUUID device id, the Apple Silicon build) is tested only there,
+    # and Linux takes the platform fallbacks instead.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the C++ engine
+        run: |
+          cmake -S cpp -B cpp/build
+          cmake --build cpp/build --parallel
+      - name: C++ tests
+        run: ctest --test-dir cpp/build --output-on-failure
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: python -m pip install -r backend/requirements-dev.txt
+      # PostgreSQL 18 from the PostgreSQL project's apt repository, with the
+      # default cluster disabled; the same script as on macOS then starts a
+      # throwaway cluster on localhost only. CI-only passwords, as above.
+      - name: Start a temporary PostgreSQL 18
+        env:
+          CI_PG_ADMIN_PASSWORD: ci-only-admin
+          AETHER_DB_PASSWORD: ci-only-app
+        run: |
+          echo "create_main_cluster = false" | sudo tee -a /etc/postgresql-common/createcluster.conf
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y --no-install-recommends postgresql-18
+          .github/scripts/start-test-postgres.sh /usr/lib/postgresql/18/bin "$RUNNER_TEMP/pgdata" 55432
+      - name: Migrations apply to an empty database and match the models
+        working-directory: backend
+        env:
+          AETHER_DB_PORT: "55432"
+          AETHER_DB_PASSWORD: ci-only-app
+        run: |
+          python -m alembic upgrade head
+          python -m alembic check
+      - name: Python tests
+        env:
+          AETHER_DB_PORT: "55432"
+          AETHER_DB_PASSWORD: ci-only-app
+          AETHER_REQUIRE_INTEGRATION: "1"
+          AETHER_REQUIRE_DATABASE: "1"
+        # -rs lists every skip, so a Linux-only skip is visible in the log.
+        run: python -m pytest -rs backend
+
   windows-agent:
     name: Desktop agent (Windows)
     # Runs the agent's Windows tests against the real Win32 API: DPAPI, the
