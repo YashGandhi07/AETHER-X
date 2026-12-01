@@ -6,7 +6,8 @@ milestones only. Last updated: 2026-12-01.
 ## 1. Git state
 
 - `main` at `913e0f2` (merge of PR #12), synced with GitHub. No open PRs.
-- `feature/secure-device-connectivity` (Section 7B): local, not pushed.
+- `feature/secure-device-connectivity` (Section 7B): PR #13, open, with
+  the Linux CI trial (draft PR #14) merged in.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -45,34 +46,30 @@ understates the uncertainty (samples within a run are not independent).
 Real data: identical-settings runs 0.4139 → 0.4028 ms (−2.68 %),
 p = 0.010, reported as run-to-run variation.
 
-## 5. Section 7B, secure transport foundation (local branch)
+## 5. Section 7B, secure transport foundation (PR #13, open)
 
-Commits:
-- `7970867` the agent talks HTTPS with one pinned CA (no system trust
-  store), with host-name, expiry and TLS 1.2+ checks. The CA fingerprint
-  is bound to the credential at pairing.
-- `0a6a85e` the API refuses `Forwarded`, `X-Forwarded-*` and `X-Real-IP`.
-  Uvicorn's defaults would let a locally relayed request claim loopback.
-- `b6e4b8f` docs: SECURITY.md 7B design (trust boundaries, certificate
-  lifecycle, requirements before LAN access); README checklist.
+- `7970867` agent HTTPS with one pinned CA (no system store), host-name,
+  expiry and TLS 1.2+ checks, CA fingerprint bound to the credential.
+- `0a6a85e` the API refuses `Forwarded`, `X-Forwarded-*` and `X-Real-IP`
+  (uvicorn's defaults would let a locally relayed request claim loopback).
+- `b6e4b8f`, `fb3a34e`, `665a463` docs: SECURITY.md 7B design, checklist.
 
-Tested (real agent and API under uvicorn on 127.0.0.1, throwaway certs):
-- Works: pairing and heartbeats over TLS.
-- Refused before anything is sent: expired, not-yet-valid, wrongly named,
-  foreign-CA and self-signed certificates; http/https mismatch; a swapped
-  CA at the same address.
-- Server refuses: revoked and unknown credentials, replays, oversized
-  bodies, spoofed `X-Forwarded-For`.
-- Also: 12 concurrent clients, clean shutdown, bounded backoff when the
-  server is down, handshake timeout, no credential in logs, server replies
-  never executed.
-- Mutation testing found a regression (the https case of an older test)
-  before commit; fixed.
+Tested on 127.0.0.1 with throwaway certs. Refused before sending: expired,
+not-yet-valid, wrongly named, foreign-CA and self-signed certificates;
+http/https mismatch; a swapped CA. The server refuses revoked or unknown
+credentials, replays, oversized bodies and spoofed `X-Forwarded-For`.
+Also tested: 12 concurrent clients, backoff, handshake timeout, no
+credential in logs. Local: Python 764 passed, 4 skipped; mutation 37/37;
+C++ 4/4; dev database unchanged.
 
-Results (local, macOS, 2026-12-01): Python 764 passed, 4 skipped (Win32
-only), 0 failed; mutation 37/37 detected; C++ 4/4; dev database
-unchanged. Frontend unchanged from `main`, not rerun. TLS tests repeated
-3× with no flakes. No CI run yet (not pushed).
+CI: the macOS job was cancelled four times today by GitHub before starting
+(no macOS arm64 capacity). A `backend-linux` job (Ubuntu, PostgreSQL 18
+from apt, same steps and requirements) was added; on PR #14 it ran C++ 4/4
+(GCC 15.2), migrations and the model check, and Python 763 passed with 5
+expected skips (4 Win32-only, 1 macOS-only hardware id). One test assumed
+a CPU model is always reported; the Linux fallback reports none, so the
+test now accepts null and still rejects fixture values. The macOS job is
+unchanged and still the only coverage of macOS-specific code.
 
 ## 6. Known security and hardware-safety limitations
 
