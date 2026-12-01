@@ -78,19 +78,42 @@ describe("RegisteredDevices", () => {
         items: [
           registeredDevice(),
           registeredDevice({ id: "d2", name: "TEST_FIXTURE offline", status: "offline",
-            connectivity: { status: "offline", last_verified_contact_utc: "2000-01-01T00:00:00.000000Z", window_s: 90 } }),
+            connectivity: { status: "offline", last_verified_contact_utc: "2000-01-01T00:00:00.000000Z", window_s: 90, stale_after_s: 600 } }),
           registeredDevice({ id: "d3", name: "TEST_FIXTURE pending", status: "pending", registration: "pending",
-            connectivity: { status: "not_applicable", last_verified_contact_utc: null, window_s: 90 }, last_reported: null }),
+            connectivity: { status: "not_applicable", last_verified_contact_utc: null, window_s: 90, stale_after_s: 600 }, last_reported: null }),
           registeredDevice({ id: "d4", name: "TEST_FIXTURE revoked", status: "revoked", registration: "revoked",
             revoked_at_utc: "2000-01-01T00:05:00.000000Z", revoked_reason: "revoked_by_owner", last_reported: null }),
+          registeredDevice({ id: "d5", name: "TEST_FIXTURE stale", status: "stale",
+            connectivity: { status: "stale", last_verified_contact_utc: "2000-01-01T00:00:00.000000Z", window_s: 90, stale_after_s: 600 } }),
+          registeredDevice({ id: "d6", name: "TEST_FIXTURE stopped", status: "offline",
+            connectivity: { status: "offline", reason: "agent_stopped", agent_stopped_at_utc: "2000-01-01T00:02:00.000000Z",
+              last_verified_contact_utc: "2000-01-01T00:01:00.000000Z", window_s: 90, stale_after_s: 600 } }),
+          registeredDevice({ id: "d7", name: "TEST_FIXTURE never", status: "offline", last_reported: null,
+            connectivity: { status: "offline", reason: "never_connected", last_verified_contact_utc: null, window_s: 90, stale_after_s: 600 } }),
         ],
       },
     });
     renderWithAuth(<RegisteredDevices />, SIGNED_IN);
     const item = async (name: string) => (await screen.findByRole("heading", { name })).closest("li")!;
     expect(await item("TEST_FIXTURE desktop")).toHaveTextContent(/Online.*Verified contact/);
-    expect(await item("TEST_FIXTURE desktop")).toHaveTextContent("Reported by the device at");
-    expect(await item("TEST_FIXTURE desktop")).toHaveTextContent("(not verified)");
+    const online = await item("TEST_FIXTURE desktop");
+    expect(online).toHaveTextContent("Last successful heartbeat 2000-01-01 00:00:30 UTC");
+    expect(online).toHaveTextContent("(not verified)");
+    // Exactly what the agent reported, and nothing it did not.
+    expect(online).toHaveTextContent(/Windows · TEST_FIXTURE OS 1 · fixture64/);
+    expect(online).toHaveTextContent(/TEST_FIXTURE CPU · 8 logical · 4 physical/);
+    expect(online).toHaveTextContent("16.00 GiB");
+    expect(online).toHaveTextContent(/GPUNot reported/);
+    expect(online).toHaveTextContent("heartbeat, telemetry.cpu, telemetry.memory");
+    // Future controls are visible but disabled.
+    for (const label of ["Wake", "Restart", "Remote desktop"]) {
+      expect(within(online).getByRole("button", { name: label })).toBeDisabled();
+    }
+    expect(await item("TEST_FIXTURE stale")).toHaveTextContent(/Stale.*may be reconnecting.*offline after 10 minutes/);
+    expect(await item("TEST_FIXTURE stopped")).toHaveTextContent(/Offline.*agent said it was stopping at 2000-01-01 00:02:00 UTC/);
+    const never = await item("TEST_FIXTURE never");
+    expect(never).toHaveTextContent(/has not sent a heartbeat yet/);
+    expect(never).toHaveTextContent(/CPUNot reported.*MemoryNot reported/);
     const offline = await item("TEST_FIXTURE offline");
     expect(offline).toHaveTextContent("Offline");
     expect(offline).toHaveTextContent("Power state unknown");
