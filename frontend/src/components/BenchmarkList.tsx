@@ -21,7 +21,10 @@ export function BenchmarkList() {
       <PageHeader
         title="Benchmarks"
         description="Saved C++ engine experiments from PostgreSQL, newest first. Times are per call, in milliseconds."
-        actions={<Badge tone="neutral">Saved data</Badge>}
+        actions={<>
+          <Badge tone="neutral">Saved data</Badge>
+          <Link className="button button-small" href="/benchmarks/compare">Compare</Link>
+        </>}
       />
       <section className="card" aria-labelledby="benchmarks-title">
         <div className="card-header">

@@ -4,8 +4,10 @@
 
 import type {
   Action,
+  BenchmarkComparison,
   BenchmarkExperiment,
   BenchmarkHistory,
+  ComparedExperiment,
   Health,
   LiveTelemetry,
   Metric,
@@ -209,5 +211,35 @@ export function action(overrides: Partial<Action> = {}): Action {
     result: null,
     error_code: null,
     ...overrides,
+  };
+}
+
+// TEST FIXTURES: two like-for-like experiments and one of a different size.
+export const COMPARE_A = "00000000-0000-4000-8000-0000000000a1";
+export const COMPARE_B = "00000000-0000-4000-8000-0000000000b2";
+const COMPARE_C = "00000000-0000-4000-8000-0000000000c3";
+
+export function comparableHistory(): BenchmarkHistory {
+  const base = benchmarkHistory().items[0]!;
+  return { ...benchmarkHistory(3), items: [
+    { ...base, experiment_id: COMPARE_A }, { ...base, experiment_id: COMPARE_B },
+    { ...base, experiment_id: COMPARE_C, input_size: 4 * 1024 * 1024 },
+  ] };
+}
+
+function comparedExperiment(id: string, median: number): ComparedExperiment {
+  return { experiment_id: id, run_id: "00000000-0000-4000-8000-000000000002", workload: "row_sums_row_major",
+    input_size: 1024 * 1024, thread_count: 1, timestamp_utc: "2000-01-01T00:00:00Z", iterations_per_sample: 4,
+    statistics: { count: 12, min: median - 0.01, max: median + 0.02, mean: median, median, stddev: 0.01, p95: median + 0.015 },
+    coefficient_of_variation_percent: 2.5, samples_ms: [median], cpu_model: "TEST_FIXTURE CPU", build_type: "Release" };
+}
+
+export function benchmarkComparison(overrides: Partial<BenchmarkComparison> = {}): BenchmarkComparison {
+  return {
+    baseline: comparedExperiment(COMPARE_A, 0.5), candidate: comparedExperiment(COMPARE_B, 0.4), comparable: true, incompatibilities: [], differences: [],
+    result: { median_difference_ms: -0.1, median_change_percent: -20, mean_difference_ms: -0.1, mean_change_percent: -20,
+      speedup: 1.25, test: { method: "mann_whitney_exact", p_value: 0.0004, alpha: 0.05, probability_candidate_faster: 0.95 },
+      verdict: "faster" },
+    notes: ["TEST_FIXTURE note"], time_unit: "ms", ...overrides,
   };
 }

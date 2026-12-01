@@ -5,9 +5,11 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `a08274c` (merge of PR #8), synced with GitHub, working tree clean.
-- This handoff update is on the local branch `docs/handoff-after-pr8`
-  (not pushed yet).
+- `main` at `ce959a8` (merge of PR #9), synced with GitHub.
+- `feature/windows-agent` (Section 7A): pushed, PR #10 open, not merged.
+- `feature/performance-investigator`: 4 local commits on `main`, not pushed.
+  Working tree clean. Its `docs/HANDOFF.md` will conflict with PR #10's;
+  resolve by keeping both sections when the second of the two merges.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -20,52 +22,63 @@ milestones only. Last updated: 2026-12-01.
 | #6 | Section 5: owner sign-in, device pairing, authorized actions | 2026-11-30 |
 | #7 | Section 6: desktop agent foundation (pairing, heartbeats, capability reports) | 2026-12-01 |
 | #8 | Agent security tests and security mutation testing (merge `a08274c`) | 2026-12-01 |
+| #9 | Handoff update after PR #8 (merge `ce959a8`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
-## 3. Last completed task — agent security tests (merged in PR #8)
+## 3. Work in progress
 
-Commits:
-- `e9626d1` fix(agent): the agent checks the issuing server (exact scheme,
-  host, port) before the approval wait too, not only before heartbeats.
-  Adds credential storage/destination tests.
-- `6f44c24` test(api): agent endpoints vs remote clients, bad sequence
-  numbers and goodbye misuse.
-- `8524d02` test(tools): optional security mutation testing
-  (`backend/tools/mutation.py`, 32 mutants). Not part of CI.
-- `d973e57` docs: this handoff.
+**Section 7A, Windows agent (PR #10).** The credential is encrypted with
+DPAPI, GPU readings come from NVIDIA's `nvidia-smi`, and there is an
+offline `probe` command.
+- CI on `7795ec1`: Windows job 29/29 passed, frontend job passed. The
+  macOS job was cancelled twice by GitHub (no runner capacity); it has
+  never run on this commit.
+- Not verified on the real Windows PC with the RTX 4060 Ti yet.
 
-Coverage gap fixed: mutant `agent-paired-server` was only detected by a 180 s
-timeout (the test hung). The test server double now ends the agent's loop on
-any request, so the mutant is detected in 0.3 s.
+**Performance Investigator (`feature/performance-investigator`, local).**
+- `010e139` feat(api): `GET /api/v1/benchmarks/compare`
+  (`aether_api/comparison.py`).
+  - Only the same workload and input size are compared; other differences
+    (threads, settings, host, build) are listed with caveats.
+  - Observed median/mean change and speedup come from the stored
+    statistics. Support comes from a two-sided Mann-Whitney U test on the
+    samples (exact up to 20 distinct per side), α = 0.05; fewer than 5
+    samples per side gives no verdict.
+- `ee32234` feat(frontend): `/benchmarks/compare` page.
+- fix(frontend): the selectors made the page scroll sideways (long option
+  labels); now covered by a browser test on desktop and iPhone.
+- docs: this handoff.
 
-No unfinished work on this task.
+Real data check (dev database, read-only): two saved
+`row_sums_row_major` experiments with identical settings (1,048,576
+elements, 1 thread, 12 samples each). Medians 0.4139 ms → 0.4028 ms
+(−2.68 %, speedup 1.027), exact p = 0.010. With no setting changed, this
+is run-to-run variation, not an improvement; and because samples within a
+run are not independent, p understates the uncertainty. The response
+says both.
 
-## 4. Latest verified test results (2026-12-01, local)
+Limitations: only the same workload and input size can be compared (no
+row-major vs column-major yet); the selectors list the newest 100
+experiments; no sample chart; the test treats samples within a run as
+independent.
 
-- Python (`pytest`, with `AETHER_REQUIRE_INTEGRATION=1` and
-  `AETHER_REQUIRE_DATABASE=1`): 673 passed, 1 failed, 0 skipped.
-  - The one failure, `tests/test_runner.py::test_timeout_kills_the_process`, is
-    environmental and older than this branch. macOS takes about 0.5 s on the
-    first run of a newly created executable, which is the test's whole
-    timeout. It passes in CI, and this branch does not touch that code.
-- C++ (`ctest`): 4/4 passed.
-- Frontend: lint, typecheck and build passed. Unit tests 69/69 passed.
-  Playwright 23 passed, 1 skipped (keyboard test, desktop-only by design).
-- Security mutation run: 32/32 detected (31 by failing tests, 1 by timeout
-  before the fix, re-verified by a failing test after it). 0 survived,
-  0 errored. Repository files unchanged.
-- Development database row counts were identical before and after all runs.
-- Not run locally: `alembic upgrade/check` (no migration changes; CI runs it).
+Remaining: push and open a PR (needs approval).
+
+## 4. Latest verified test results (2026-12-01, local, macOS)
+
+Performance Investigator branch:
+- Python, full suite with integration and database required: 699 passed,
+  0 failed.
+- C++: 4/4 passed.
+- Frontend: lint, typecheck and build passed; 73/73 unit tests;
+  Playwright 25 passed, 1 skipped.
+- Development database row counts unchanged.
+- Mutation testing not rerun: no security code changed.
 
 ## 5. Pull requests and CI
 
-- No open pull requests.
-- PR #8 CI (run 46705972322) passed. Frontend: lint, types, 69/69 unit,
-  build, Playwright 23 passed. macOS backend: migrations apply and match the
-  models, Python 674 passed (including `test_timeout_kills_the_process`),
-  C++ 4/4. The first macOS attempt was cancelled by GitHub (no runner
-  capacity); a re-run of only that job passed.
+- Open: PR #10 (see section 3). No other open PRs.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -90,4 +103,9 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. Section 7 has not been started and needs the user's approval.
+None approved. Waiting on:
+- the PR #10 macOS CI job and the real Windows PC probe;
+- approval to push `feature/performance-investigator`.
+
+Not started: Section 7B, Windows networking, remote control, GPU stress
+testing, native iPhone app.
