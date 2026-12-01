@@ -5,9 +5,8 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `913e0f2` (merge of PR #12), synced with GitHub. No open PRs.
-- `feature/secure-device-connectivity` (Section 7B): PR #13, open, with
-  the Linux CI trial (draft PR #14) merged in.
+- `main` at `4d9b3e0` (merge of PR #13), synced with GitHub. No open PRs.
+- This handoff update is on the local branch `docs/handoff-after-pr13`.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -24,6 +23,8 @@ milestones only. Last updated: 2026-12-01.
 | #11 | Performance Investigator: compare two saved experiments (merge `f940320`) | 2026-12-01 |
 | #10 | Section 7A: Windows agent and NVIDIA GPU readings (merge `e280459`) | 2026-12-01 |
 | #12 | Handoff update after PR #10 (merge `913e0f2`) | 2026-12-01 |
+| #14 | Draft: Linux CI trial, merged into the 7B branch | 2026-12-01 |
+| #13 | Section 7B: secure transport foundation, loopback only (merge `4d9b3e0`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
@@ -46,7 +47,7 @@ understates the uncertainty (samples within a run are not independent).
 Real data: identical-settings runs 0.4139 → 0.4028 ms (−2.68 %),
 p = 0.010, reported as run-to-run variation.
 
-## 5. Section 7B, secure transport foundation (PR #13, open)
+## 5. Section 7B, secure transport foundation (merged, PR #13)
 
 - `7970867` agent HTTPS with one pinned CA (no system store), host-name,
   expiry and TLS 1.2+ checks, CA fingerprint bound to the credential.
@@ -62,14 +63,16 @@ Also tested: 12 concurrent clients, backoff, handshake timeout, no
 credential in logs. Local: Python 764 passed, 4 skipped; mutation 37/37;
 C++ 4/4; dev database unchanged.
 
-CI: the macOS job was cancelled four times today by GitHub before starting
-(no macOS arm64 capacity). A `backend-linux` job (Ubuntu, PostgreSQL 18
-from apt, same steps and requirements) was added; on PR #14 it ran C++ 4/4
-(GCC 15.2), migrations and the model check, and Python 763 passed with 5
-expected skips (4 Win32-only, 1 macOS-only hardware id). One test assumed
-a CPU model is always reported; the Linux fallback reports none, so the
-test now accepts null and still rejects fixture values. The macOS job is
-unchanged and still the only coverage of macOS-specific code.
+CI: after four macOS capacity cancellations, a `backend-linux` job
+(Ubuntu, PostgreSQL 18 from apt, same steps) was added; macOS is unchanged
+and still the only coverage of macOS-specific code. Linux exposed two test
+issues, both fixed without weakening assertions: a CPU-model check that
+assumed macOS (the Linux fallback reports null), and a race in the
+oversized-response test server (it closed without reading the request,
+so Linux sent a TCP reset). Final CI on `b0b91eb`, all passed: Linux
+(PostgreSQL 18.7, C++ 4/4, Python 763 + 5 expected skips), macOS (C++
+4/4, Python 764 + 4 Win32-only skips), Windows 29/29, frontend 74 unit
+and 25 browser tests.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -98,7 +101,7 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved beyond reviewing the 7B PR. Outstanding, none done yet:
+None approved. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
