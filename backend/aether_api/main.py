@@ -33,6 +33,7 @@ from .devices import DeviceService
 from .errors import register_exception_handlers
 from .forwarding import RefuseForwardingHeaders
 from .logging_config import configure_logging
+from .network import NetworkPolicy
 from .persistence import BenchmarkStore
 from .routes import api_v1
 from .system_info import SystemInfoProvider
@@ -160,8 +161,9 @@ def create_app(settings: Optional[Settings] = None,
     register_exception_handlers(app)
     app.include_router(api_v1)
     app.add_middleware(BodySizeLimit)
-    # Outermost: a request that claims to come through a proxy is refused first.
     app.add_middleware(RefuseForwardingHeaders)
+    # Outermost: nothing is served to another computer unless the policy allows it.
+    app.add_middleware(NetworkPolicy)
     return app
 
 
