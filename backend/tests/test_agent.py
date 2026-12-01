@@ -333,6 +333,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:  # noqa: N802
         self.server.seen.append((self.path, dict(self.headers)))  # type: ignore[attr-defined]
+        # Read the request body first, like a real server. Closing with unread
+        # input makes Linux send a TCP reset, which can cut the reply short.
+        self.rfile.read(int(self.headers.get("Content-Length", 0)))
         mode = self.server.mode  # type: ignore[attr-defined]
         if mode == "redirect":
             # 303 is the redirect urllib WOULD follow for a POST by default (as a GET).
