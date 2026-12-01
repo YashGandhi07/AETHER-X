@@ -5,9 +5,8 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `f940320` (merge of PR #11), synced with GitHub.
-- `feature/windows-agent` (PR #10, open): `main` merged in, so the branch
-  holds both features. Not merged into `main`.
+- `main` at `e280459` (merge of PR #10), synced with GitHub. No open PRs.
+- This handoff update is on the local branch `docs/handoff-after-pr10`.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -22,10 +21,11 @@ milestones only. Last updated: 2026-12-01.
 | #8 | Agent security tests and security mutation testing (merge `a08274c`) | 2026-12-01 |
 | #9 | Handoff update after PR #8 (merge `ce959a8`) | 2026-12-01 |
 | #11 | Performance Investigator: compare two saved experiments (merge `f940320`) | 2026-12-01 |
+| #10 | Section 7A: Windows agent and NVIDIA GPU readings (merge `e280459`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
-## 3. Open work: Section 7A, Windows agent (PR #10)
+## 3. Section 7A, Windows agent (merged, PR #10; real-PC checks pending)
 
 Commits: `851bcbd` Windows support with a DPAPI-protected credential,
 `9aa54d7` API accepts NVIDIA GPU readings, `1967002` agent GPU readings and
@@ -74,10 +74,11 @@ Local, macOS, merged `feature/windows-agent` + `main`, 2026-12-01:
 
 CI:
 - PR #11 passed: Python 700, frontend 73 unit and 25 browser tests.
-- PR #10 on `7795ec1`: Windows 29/29 passed, frontend passed. The macOS job
-  was cancelled three times by GitHub before starting ("not acquired by
-  Runner … after multiple attempts", macOS arm64 capacity). It has never
-  run on this branch, so it is not counted as passed.
+- PR #10 on `ead018f` (merge of `main`, run 46724247329), all passed:
+  Windows 29/29; frontend 74 unit, Playwright 25 passed and 1 skipped;
+  macOS migrations check, Python 736 passed and 4 skipped (Win32-only),
+  C++ 4/4. Earlier macOS attempts on `7795ec1` were cancelled three times
+  before starting, because GitHub had no macOS arm64 runner capacity.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -107,13 +108,12 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. PR #10 needs:
-1. a passing macOS CI job on the merged branch;
-2. the RTX 4060 Ti probe on the real PC, and a review of real-hardware
-   limitations;
-3. approval to merge.
+None approved. Pending real-hardware verification (none done yet):
+- the RTX 4060 Ti `probe`, compared with `nvidia-smi`;
+- Windows pairing on the real PC;
+- console-close, log-off and shutdown behaviour on Windows;
+- secure MacBook-to-Windows networking (needs TLS first; not built).
 
-Proposed, not implemented: an Ubuntu CI job for Python and database tests
-(less dependence on macOS runners); needs a trial run first.
+Optional: an Ubuntu CI job for Python/database tests (needs a trial run).
 
 Not started: 7B, Windows networking, remote control, GPU stress, iPhone app.
