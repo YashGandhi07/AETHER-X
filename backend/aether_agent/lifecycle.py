@@ -31,6 +31,7 @@ from . import __version__
 from .collector import LiveReading, hardware_report, live_reading
 from .config import AgentConfig
 from .identity import Identity, IdentityError, IdentityStore
+from .tls import ca_fingerprint, client_context
 from .transport import Response, Transport, TransportError
 
 logger = logging.getLogger("aether.agent")
@@ -118,7 +119,10 @@ class Agent:
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)) -> None:
         self.config = config
         self.store = store or IdentityStore(config.state_dir)
-        self.transport = transport or Transport(config.server_url, config.timeout_s)
+        ca_file = config.tls_ca_file
+        self._ca_sha256 = ca_fingerprint(ca_file) if ca_file else None
+        self.transport = transport or Transport(config.server_url, config.timeout_s,
+                                                client_context(ca_file) if ca_file else None)
         self._hardware = hardware
         self._live = live
         self._now = now
@@ -148,7 +152,7 @@ class Agent:
         try:
             identity = Identity(device_id=uuid.UUID(reply.body["device_id"]),
                                 server_url=self.config.server_url, state="pending", claimed_at=self._now(),
-                                credential=str(reply.body["credential"]))
+                                credential=str(reply.body["credential"]), server_ca_sha256=self._ca_sha256)
             claimed = Claimed(str(identity.device_id), str(reply.body["confirmation_code"]),
                               str(reply.body["approval_expires_at_utc"]))
         except (KeyError, ValueError, TypeError):
@@ -241,6 +245,9 @@ class Agent:
         if identity.server_url != self.config.server_url:
             raise AgentError(f"This identity belongs to {identity.server_url}, not {self.config.server_url}; "
                              "refusing to send its credential elsewhere.")
+        if identity.server_ca_sha256 != self._ca_sha256:
+            raise AgentError("The CA certificate given with --tls-ca-file is not the one this computer was "
+                             "paired with; refusing to send the credential.")
 
     def _next_seq(self) -> int:
         with self._seq_lock:

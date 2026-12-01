@@ -2,8 +2,9 @@
 heartbeat every 15-300 s (default 30), requests time out, and backoff after
 failures is capped.
 
-For this batch the server must be on this machine (loopback). Talking to a
-server elsewhere needs TLS and is refused here rather than half-supported.
+The server must be on this machine (loopback) for now. HTTPS works there
+already and always needs ``tls_ca_file`` (see ``tls.py``); allowing other
+hosts is a separate, later step that will require HTTPS.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, Optional
 from urllib.parse import urlsplit
 
 DEFAULT_SERVER = "http://127.0.0.1:8000"
@@ -63,9 +64,15 @@ class AgentConfig:
     interval_s: int = DEFAULT_INTERVAL_S
     timeout_s: float = DEFAULT_TIMEOUT_S
     max_backoff_s: float = MAX_BACKOFF_S
+    tls_ca_file: Optional[Path] = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "server_url", validate_server_url(self.server_url))
+        https = self.server_url.startswith("https://")
+        if https and self.tls_ca_file is None:
+            raise ConfigError("An https server needs --tls-ca-file: the CA certificate that signed its certificate.")
+        if not https and self.tls_ca_file is not None:
+            raise ConfigError("--tls-ca-file is only used with an https server address.")
         if not MIN_INTERVAL_S <= self.interval_s <= MAX_INTERVAL_S:
             raise ConfigError(f"The heartbeat interval must be {MIN_INTERVAL_S}-{MAX_INTERVAL_S} s.")
         if not 1 <= self.timeout_s <= 30:

@@ -27,6 +27,7 @@ from .collector import hardware_report, live_reading
 from .config import DEFAULT_INTERVAL_S, DEFAULT_SERVER, AgentConfig, ConfigError, default_state_dir
 from .identity import IdentityError, IdentityStore, describe
 from .lifecycle import GOODBYE_TIMEOUT_S, Agent, AgentError
+from .tls import TlsConfigError
 from .transport import Response
 
 
@@ -62,6 +63,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--server", default=DEFAULT_SERVER)
     parser.add_argument("--state-dir", type=Path, default=None)
     parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL_S)
+    parser.add_argument("--tls-ca-file", type=Path, default=None,
+                        help="CA certificate of an https server (required for https)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("pair", help="pair this computer with the server")
     commands.add_parser("run", help="send heartbeats until Ctrl-C")
@@ -75,7 +78,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         config = AgentConfig(server_url=args.server, state_dir=args.state_dir or default_state_dir(),
-                             interval_s=args.interval)
+                             interval_s=args.interval, tls_ca_file=args.tls_ca_file)
         agent = Agent(config)
         store = IdentityStore(config.state_dir)
         if args.command == "status":
@@ -128,7 +131,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                "rejected": "The server refused the agent's messages; see the log above.",
                "not_paired": "This computer is not paired. Run: python -m aether_agent pair"}[outcome])
         return 0 if outcome == "stopped" else 1
-    except (ConfigError, AgentError, IdentityError) as exc:
+    except (ConfigError, TlsConfigError, AgentError, IdentityError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 2
     except (KeyboardInterrupt, EOFError):

@@ -31,6 +31,7 @@ from .config import Settings
 from .database import Database
 from .devices import DeviceService
 from .errors import register_exception_handlers
+from .forwarding import RefuseForwardingHeaders
 from .logging_config import configure_logging
 from .persistence import BenchmarkStore
 from .routes import api_v1
@@ -158,8 +159,9 @@ def create_app(settings: Optional[Settings] = None,
 
     register_exception_handlers(app)
     app.include_router(api_v1)
-    # Outermost: oversized bodies are refused before anything reads them.
     app.add_middleware(BodySizeLimit)
+    # Outermost: a request that claims to come through a proxy is refused first.
+    app.add_middleware(RefuseForwardingHeaders)
     return app
 
 

@@ -1,7 +1,9 @@
 # Development and test dependencies (runtime set plus test tooling), fully pinned.
 # Direct dependencies: pytest, httpx2 (the HTTP client Starlette's TestClient
-# now expects; plain httpx triggers a StarletteDeprecationWarning).
+# now expects; plain httpx triggers a StarletteDeprecationWarning) and
+# cryptography (throwaway certificates for the TLS tests only).
 -r requirements.txt
+cryptography==50.0.2
 httpcore2==2.16.0
 httpx2==2.16.0
 iniconfig==2.3.1

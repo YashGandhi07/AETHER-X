@@ -4,6 +4,9 @@
   refused, so a misbehaving server cannot make the agent use much memory.
 * Redirects are never followed and environment proxies are ignored: the
   credential is only ever sent to the configured server.
+* HTTPS uses only the context from ``tls.client_context`` (one pinned CA,
+  host name checked); there is no fallback to the system trust store. A
+  refused certificate fails the handshake, before any request is sent.
 * The credential goes in the Authorization header and nowhere else; errors
   and logs never include headers or bodies.
 """
@@ -12,6 +15,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import ssl
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -43,12 +47,20 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+class CertificateRefused(TransportError):
+    """The server's TLS certificate failed verification; nothing was sent."""
+
+
 class Transport:
-    def __init__(self, base_url: str, timeout_s: float) -> None:
+    def __init__(self, base_url: str, timeout_s: float, tls_context: Optional[ssl.SSLContext] = None) -> None:
+        if base_url.startswith("https://") and tls_context is None:
+            raise ValueError("an https server needs a TLS context")       # never the system defaults
         self.base_url = base_url
         self.timeout_s = timeout_s
-        # No proxy handler from the environment, no redirects.
-        self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
+        handlers: list[urllib.request.BaseHandler] = [urllib.request.ProxyHandler({}), _NoRedirect()]
+        if tls_context is not None:
+            handlers.append(urllib.request.HTTPSHandler(context=tls_context))
+        self._opener = urllib.request.build_opener(*handlers)
 
     def post(self, path: str, body: dict[str, Any], credential: Optional[str] = None,
              timeout_s: Optional[float] = None) -> Response:
@@ -66,6 +78,8 @@ class Transport:
                 return self._read(reply.code, reply)
         except (urllib.error.URLError, OSError, TimeoutError) as exc:
             reason = getattr(exc, "reason", exc)
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                raise CertificateRefused(f"the server's certificate was refused: {reason.verify_message}") from None
             raise TransportError(f"cannot reach the server: {type(reason).__name__}") from None
 
     def _read(self, status: int, reply: Any) -> Response:

@@ -24,6 +24,8 @@ from aether_agent.identity import Identity, IdentityError, IdentityStore
 from aether_agent.lifecycle import Agent, AgentError
 from aether_agent.transport import Response
 
+from .tls_fixtures import FixtureCA
+
 CREDENTIAL = "aetherdev_" + "S" * 43            # synthetic
 PAIRED_SERVER = "http://127.0.0.1:8000"
 OTHER_SERVER = "http://127.0.0.1:9999"
@@ -51,8 +53,9 @@ class RecordingTransport:
         return Response(200, {"status": "online"}, None)
 
 
-def _agent(state_dir: Path, server: str, transport: RecordingTransport) -> Agent:
-    return Agent(AgentConfig(server_url=server, state_dir=state_dir), transport=transport,  # type: ignore[arg-type]
+def _agent(state_dir: Path, server: str, transport: RecordingTransport, ca_file: Optional[Path] = None) -> Agent:
+    config = AgentConfig(server_url=server, state_dir=state_dir, tls_ca_file=ca_file)
+    return Agent(config, transport=transport,  # type: ignore[arg-type]
                  hardware=lambda: {"os_family": "macos", "os_version": "TEST_FIXTURE", "architecture": "x"},
                  live=lambda: LiveReading(None, None, None))
 
@@ -78,10 +81,12 @@ def test_approval_wait_refuses_a_server_other_than_the_paired_one(tmp_path: Path
 
 def test_same_host_other_port_or_spelling_is_another_server(tmp_path: Path) -> None:
     IdentityStore(tmp_path / "state").save(_identity("http://127.0.0.1:8000"))
+    ca_file = FixtureCA(tmp_path / "pki").file                # https needs a CA; any will do here
     for other in ("http://localhost:8000", "http://127.0.0.1:8001", "https://127.0.0.1:8000"):
         transport = RecordingTransport()
-        with pytest.raises(AgentError):
-            _agent(tmp_path / "state", other, transport).run(transport.stop)
+        with pytest.raises(AgentError, match="belongs to"):
+            _agent(tmp_path / "state", other, transport, ca_file if other.startswith("https") else None
+                   ).run(transport.stop)
         assert transport.requests == []
 
 

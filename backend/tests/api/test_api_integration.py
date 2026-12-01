@@ -77,7 +77,8 @@ def test_real_benchmark_is_saved_exactly_and_retrievable(clean_test_db: Database
     assert len(result["samples_ms"]) == 5 and all(s > 0 for s in result["samples_ms"])
     assert result["warmup_runs_executed"] >= 1
     assert body["host"]["logical_cpus"] == os.cpu_count()  # measured on this machine
-    assert not body["host"]["cpu_model"].startswith("TEST_FIXTURE")
+    # Linux's engine fallback reports no CPU model (null); a fixture's model must never appear.
+    assert not (body["host"]["cpu_model"] or "").startswith("TEST_FIXTURE")
 
     with clean_test_db.session() as session:
         experiment = session.get(Experiment, uuid.UUID(experiment_id))
