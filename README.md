@@ -75,6 +75,11 @@ Implemented:
       single-use, expiring device pairing with revocable credentials; an
       allowlisted, audited action framework (nothing executes on a device
       yet). See [`backend/SECURITY.md`](backend/SECURITY.md).
+- [x] **Desktop agent foundation** (Section 6, `backend/aether_agent`):
+      pairs a computer with owner approval and sends authenticated heartbeats
+      with real OS, CPU and memory information; online, stale, offline and
+      revoked states on the Devices page. Foreground only, nothing installed,
+      no command execution. Tested on macOS.
 - [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
       and browser tests; C++ build and tests and the full Python suite on macOS,
       including the database tests against a throwaway PostgreSQL 18 cluster.

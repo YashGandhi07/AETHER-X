@@ -93,8 +93,19 @@ there was none, and says nothing about whether the device is powered on.
 What a device reports about itself is shown as reported, with its time, and
 never as verified.
 
-There is no device agent yet; the device side is available through the API
-(and is exercised by test doubles).
+The desktop agent (`aether_agent`, see the backend README) is the device
+side. Its credential is a `0600` file in a `0700` per-user folder outside any
+repository; it never prints or logs it, follows no redirects and ignores
+proxy settings, so the credential only goes to the configured server, which
+must be on this machine for now.
+
+**Heartbeat protocol**: each message carries a strictly increasing sequence
+number (replays and reordering get `409 message_replayed`) and a send time
+within 2 minutes of the server's clock (`400 message_expired`). Heartbeats
+are limited to one per 10 s per device; the reported OS must match the
+paired platform; request bodies are capped at 64 KiB for the whole API. The
+server stores what the agent reports as "reported, not verified" and shows
+no capability the agent did not report (there is no GPU field).
 
 ## 5.3 Authorized actions
 
@@ -147,7 +158,10 @@ and cancelling are available through the API only.
   trigger stops UPDATE/DELETE through normal statements, but the table owner
   could drop it.
 * **No second factor**, no passkeys, no account lockout notifications.
-* **No device agent exists yet**, so no real device can complete pairing.
+* **The agent is tested on macOS only.** Windows and Linux paths are untested.
+  It stores its credential in a permission-protected file, not the OS keychain.
+* **No command channel**: approved actions are queued by the server, but the
+  agent never fetches or runs them (that is future, separately reviewed work).
 
 ## Recovery procedures
 
