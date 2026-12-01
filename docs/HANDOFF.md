@@ -5,11 +5,9 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `ce959a8` (merge of PR #9), synced with GitHub.
-- `feature/windows-agent` (Section 7A): pushed, PR #10 open, not merged.
-- `feature/performance-investigator`: 4 local commits on `main`, not pushed.
-  Working tree clean. Its `docs/HANDOFF.md` will conflict with PR #10's;
-  resolve by keeping both sections when the second of the two merges.
+- `main` at `f940320` (merge of PR #11), synced with GitHub.
+- `feature/windows-agent` (PR #10, open): `main` merged in, so the branch
+  holds both features. Not merged into `main`.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -23,62 +21,63 @@ milestones only. Last updated: 2026-12-01.
 | #7 | Section 6: desktop agent foundation (pairing, heartbeats, capability reports) | 2026-12-01 |
 | #8 | Agent security tests and security mutation testing (merge `a08274c`) | 2026-12-01 |
 | #9 | Handoff update after PR #8 (merge `ce959a8`) | 2026-12-01 |
+| #11 | Performance Investigator: compare two saved experiments (merge `f940320`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
-## 3. Work in progress
+## 3. Open work: Section 7A, Windows agent (PR #10)
 
-**Section 7A, Windows agent (PR #10).** The credential is encrypted with
-DPAPI, GPU readings come from NVIDIA's `nvidia-smi`, and there is an
-offline `probe` command.
-- CI on `7795ec1`: Windows job 29/29 passed, frontend job passed. The
-  macOS job was cancelled twice by GitHub (no runner capacity); it has
-  never run on this commit.
-- Not verified on the real Windows PC with the RTX 4060 Ti yet.
+Commits: `851bcbd` Windows support with a DPAPI-protected credential,
+`9aa54d7` API accepts NVIDIA GPU readings, `1967002` agent GPU readings and
+an offline `probe` command, `b7af6a8` GPU readings on the Devices page,
+`8eed8e7` Windows CI job, `36e0dd9` docs, and `7795ec1` Windows test fixes
+(found by the first Windows CI run). Then a merge of `main`.
 
-**Performance Investigator (`feature/performance-investigator`, local).**
-- `010e139` feat(api): `GET /api/v1/benchmarks/compare`
-  (`aether_api/comparison.py`).
-  - Only the same workload and input size are compared; other differences
-    (threads, settings, host, build) are listed with caveats.
-  - Observed median/mean change and speedup come from the stored
-    statistics. Support comes from a two-sided Mann-Whitney U test on the
-    samples (exact up to 20 distinct per side), α = 0.05; fewer than 5
-    samples per side gives no verdict.
-- `ee32234` feat(frontend): `/benchmarks/compare` page.
-- fix(frontend): the selectors made the page scroll sideways (long option
-  labels); now covered by a browser test on desktop and iPhone.
-- docs: this handoff.
+Failure scenarios covered by tests:
+- Credential: plaintext where encryption is required, or next to a valid
+  sealed copy; foreign, damaged or unknown-scheme ciphertext; DPAPI
+  tampering (Windows CI); junction or symlinked state folders; a second
+  agent instance.
+- GPU readings: no driver or a non-standard path; nvidia-smi non-zero exit,
+  timeout or missing; `[N/A]`/`[Not Supported]`; implausible, NaN or
+  infinite values; malformed rows; more than 8 GPUs.
+- API refuses: GPU readings and capability that don't match; more than 8
+  GPUs; non-NVIDIA vendor; free above total; out-of-range values; control
+  characters; unknown fields.
 
-Real data check (dev database, read-only): two saved
-`row_sums_row_major` experiments with identical settings (1,048,576
-elements, 1 thread, 12 samples each). Medians 0.4139 ms → 0.4028 ms
-(−2.68 %, speedup 1.027), exact p = 0.010. With no setting changed, this
-is run-to-run variation, not an improvement; and because samples within a
-run are not independent, p understates the uncertainty. The response
-says both.
+Not verified: any run on a real Windows PC or NVIDIA GPU (RTX 4060 Ti
+probe pending); console-close, log-off and shutdown handling (no automated
+test); full pairing on Windows (needs the server on that PC); Linux paths.
 
-Limitations: only the same workload and input size can be compared (no
-row-major vs column-major yet); the selectors list the newest 100
-experiments; no sample chart; the test treats samples within a run as
-independent.
+## 4. Performance Investigator (merged, PR #11)
 
-Remaining: push and open a PR (needs approval).
+- `GET /api/v1/benchmarks/compare` and the `/benchmarks/compare` page.
+- Only the same workload and input size are compared.
+- Observed change and speedup come from the stored statistics. A two-sided
+  Mann-Whitney U test on the samples says whether these two runs differ.
+  The notes say that samples within a run are not independent, so p
+  understates the uncertainty and a verdict is not a reliable change.
+- Real data: two identical-settings `row_sums_row_major` runs, 0.4139 →
+  0.4028 ms (−2.68 %), p = 0.010, reported as run-to-run variation.
+- Limits: like-for-like only; newest 100 selectable; no sample chart.
 
-## 4. Latest verified test results (2026-12-01, local, macOS)
+## 5. Latest verified results
 
-Performance Investigator branch:
-- Python, full suite with integration and database required: 699 passed,
-  0 failed.
+Local, macOS, merged `feature/windows-agent` + `main`, 2026-12-01:
+- Python, full suite with integration and database required: 736 passed,
+  4 skipped, 0 failed. The 4 skips are Win32-only tests; they ran and
+  passed in Windows CI.
 - C++: 4/4 passed.
-- Frontend: lint, typecheck and build passed; 73/73 unit tests;
-  Playwright 25 passed, 1 skipped.
-- Development database row counts unchanged.
-- Mutation testing not rerun: no security code changed.
+- Frontend: lint, typecheck and build passed; 74/74 unit tests;
+  Playwright 25 passed, 1 skipped (keyboard test, desktop-only by design).
+- Dev database unchanged. Mutation run not repeated (no security change).
 
-## 5. Pull requests and CI
-
-- Open: PR #10 (see section 3). No other open PRs.
+CI:
+- PR #11 passed: Python 700, frontend 73 unit and 25 browser tests.
+- PR #10 on `7795ec1`: Windows 29/29 passed, frontend passed. The macOS job
+  was cancelled three times by GitHub before starting ("not acquired by
+  Runner … after multiple attempts", macOS arm64 capacity). It has never
+  run on this branch, so it is not counted as passed.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -91,8 +90,13 @@ From `backend/SECURITY.md` ("Remaining threats and limitations"):
 - Local processes running as the user, and the `aether_x_app` DB role, are
   inside the trust boundary.
 - No second factor, passkeys or lockout notifications.
-- Agent tested on macOS only. Its credential is stored in a `0600` file,
-  not the OS keychain.
+- Agent run on macOS only. Windows code passes on GitHub's Windows runner
+  but has not run on a real PC. DPAPI does not protect against programs
+  running as the same Windows user. GPU readings are NVIDIA only and tested
+  against recorded output, not real hardware.
+- A Windows PC can only pair with a server on that same PC (loopback).
+  Cross-device use needs TLS, certificate pinning or a trusted CA, real
+  per-client rate-limit keys, and a review of the local-only exemptions.
 - No command channel: approved actions are queued but the agent never runs them.
 
 Standing project rules (from the user):
@@ -103,9 +107,13 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. Waiting on:
-- the PR #10 macOS CI job and the real Windows PC probe;
-- approval to push `feature/performance-investigator`.
+None approved. PR #10 needs:
+1. a passing macOS CI job on the merged branch;
+2. the RTX 4060 Ti probe on the real PC, and a review of real-hardware
+   limitations;
+3. approval to merge.
 
-Not started: Section 7B, Windows networking, remote control, GPU stress
-testing, native iPhone app.
+Proposed, not implemented: an Ubuntu CI job for Python and database tests
+(less dependence on macOS runners); needs a trial run first.
+
+Not started: 7B, Windows networking, remote control, GPU stress, iPhone app.

@@ -15,7 +15,7 @@ export const CAPABILITIES = [
   { name: "C++ CPU benchmarks", detail: "Run through the local API; results shown on Benchmarks", available: true },
   { name: "Device pairing and revocation", detail: "Signed-in owner; each device confirmed with a code", available: true },
   { name: "Authorized actions", detail: "Allowlisted, audited; sensitive ones need your password", available: true },
-  { name: "GPU telemetry", detail: "Planned for the NVIDIA PC", available: false },
+  { name: "GPU telemetry", detail: "NVIDIA only, reported by the device agent with each heartbeat", available: true },
   { name: "Remote desktop", detail: "Planned; not part of the action allowlist", available: false },
   { name: "Game streaming", detail: "Planned", available: false },
   { name: "Power management (wake, restart, shut down)", detail: "Planned; listed as unavailable actions", available: false },

@@ -95,7 +95,11 @@ never as verified.
 
 The desktop agent (`aether_agent`, see the backend README) is the device
 side. Its credential is a `0600` file in a `0700` per-user folder outside any
-repository; it never prints or logs it, follows no redirects and ignores
+repository. On Windows, where those permission bits do nothing, the file is
+in `%LOCALAPPDATA%` and the credential inside it is encrypted with DPAPI for
+the current Windows user, so another account, or a copy of the file on
+another computer, cannot use it; an unencrypted credential is refused there.
+The agent never prints or logs it, follows no redirects and ignores
 proxy settings, so the credential only goes to the configured server, which
 must be on this machine for now. Before any request that carries the
 credential (heartbeats and the approval wait), the agent checks that the
@@ -108,7 +112,10 @@ within 2 minutes of the server's clock (`400 message_expired`). Heartbeats
 are limited to one per 10 s per device; the reported OS must match the
 paired platform; request bodies are capped at 64 KiB for the whole API. The
 server stores what the agent reports as "reported, not verified" and shows
-no capability the agent did not report (there is no GPU field).
+no capability the agent did not report. GPU readings are accepted only for
+NVIDIA, with bounded values, at most 8 GPUs, and only together with the
+`telemetry.gpu` capability. The agent reads them with a fixed, read-only
+`nvidia-smi` query from the driver's install folder, never from `PATH`.
 
 ## 5.3 Authorized actions
 
@@ -161,8 +168,11 @@ and cancelling are available through the API only.
   trigger stops UPDATE/DELETE through normal statements, but the table owner
   could drop it.
 * **No second factor**, no passkeys, no account lockout notifications.
-* **The agent is tested on macOS only.** Windows and Linux paths are untested.
-  It stores its credential in a permission-protected file, not the OS keychain.
+* **The agent has run on macOS only.** The Windows code is unit-tested on
+  GitHub's Windows runners but has not run on a real Windows PC; Linux is
+  untested. DPAPI protects the credential from other Windows users, not from
+  programs running as the same user. The macOS credential is a
+  permission-protected file, not the Keychain.
 * **No command channel**: approved actions are queued by the server, but the
   agent never fetches or runs them (that is future, separately reviewed work).
 

@@ -10,14 +10,21 @@ There is no default credential: a device has one only after the owner
 approved its pairing. ``forget`` deletes it locally (revoke it on the server
 too, from the Devices page).
 
-Why a file and not the macOS Keychain: the same code then works on Windows
-and Linux, and the threat it defends against (other users, accidental
+On Windows, permission bits mean nothing, so the credential is additionally
+encrypted with DPAPI for the current Windows user (see ``windows.py``); the
+file then holds ``credential_protected`` instead of ``credential``. The folder
+is under %LOCALAPPDATA%, which Windows already limits to that user, SYSTEM
+and administrators.
+
+Why a file and not the macOS Keychain: the same code then works on every
+platform, and the threat it defends against (other users, accidental
 commits, backups of the repository) is covered by the permissions. A
 platform keychain is a reasonable later step.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import stat
@@ -26,7 +33,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional, Protocol
 
 CREDENTIAL_FILE = "credential.json"
 CREDENTIAL_PREFIX = "aetherdev_"
@@ -48,10 +55,33 @@ class Identity:
         return Identity(self.device_id, self.server_url, state, self.claimed_at, self.credential)
 
 
+class Sealer(Protocol):
+    """Encrypts the credential at rest. ``unseal`` raises ValueError if it cannot."""
+
+    scheme: str
+
+    def seal(self, data: bytes) -> bytes: ...
+
+    def unseal(self, data: bytes) -> bytes: ...
+
+
+_PLATFORM_DEFAULT: Any = object()
+
+
+def default_sealer() -> Optional[Sealer]:
+    if os.name == "nt":
+        from .windows import DpapiSealer
+        return DpapiSealer()
+    return None
+
+
 class IdentityStore:
-    def __init__(self, state_dir: Path) -> None:
+    def __init__(self, state_dir: Path, sealer: Optional[Sealer] = _PLATFORM_DEFAULT) -> None:
+        """``sealer`` defaults to DPAPI on Windows and none elsewhere; ``None``
+        means the plain format protected only by file permissions."""
         self.state_dir = state_dir
         self.path = state_dir / CREDENTIAL_FILE
+        self.sealer = default_sealer() if sealer is _PLATFORM_DEFAULT else sealer
 
     # ---------- folder ----------
 
@@ -62,6 +92,8 @@ class IdentityStore:
         info = self.state_dir.lstat()
         if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
             raise IdentityError(f"{self.state_dir} must be a real folder, not a link.")
+        if self.state_dir.is_junction():              # Windows' other kind of link
+            raise IdentityError(f"{self.state_dir} must be a real folder, not a junction.")
         if _owner_mismatch(info):
             raise IdentityError(f"{self.state_dir} belongs to another user.")
         if os.name == "posix" and info.st_mode & 0o077:
@@ -85,9 +117,12 @@ class IdentityStore:
                                 "Run 'chmod 600' on it, or forget and pair again.")
         try:
             data = json.loads(self.path.read_text(encoding="utf-8"))
+            credential = self._read_credential(data)
             identity = Identity(device_id=uuid.UUID(data["device_id"]), server_url=str(data["server_url"]),
                                 state=data["state"], claimed_at=datetime.fromisoformat(data["claimed_at"]),
-                                credential=str(data["credential"]))
+                                credential=credential)
+        except IdentityError:
+            raise
         except (OSError, ValueError, KeyError, TypeError):
             raise IdentityError(f"{self.path} is unreadable or damaged; forget and pair again.") from None
         if identity.state not in ("pending", "paired") or not identity.credential.startswith(CREDENTIAL_PREFIX):
@@ -97,11 +132,17 @@ class IdentityStore:
     def save(self, identity: Identity) -> None:
         """Atomic: a crash leaves the old file or the new one, never half of one."""
         self.ensure_dir()
-        payload = json.dumps({
+        record: dict[str, object] = {
             "device_id": str(identity.device_id), "server_url": identity.server_url, "state": identity.state,
             "claimed_at": identity.claimed_at.astimezone(timezone.utc).isoformat(),
-            "credential": identity.credential,
-        }).encode("utf-8")
+        }
+        if self.sealer is None:
+            record["credential"] = identity.credential
+        else:
+            sealed = self.sealer.seal(identity.credential.encode("utf-8"))
+            record["credential_protected"] = {"scheme": self.sealer.scheme,
+                                              "data": base64.b64encode(sealed).decode("ascii")}
+        payload = json.dumps(record).encode("utf-8")
         fd, temp = tempfile.mkstemp(prefix=".credential-", dir=self.state_dir)
         try:
             if hasattr(os, "fchmod"):      # mkstemp already uses 0600; make it explicit
@@ -117,6 +158,24 @@ class IdentityStore:
             except OSError:
                 pass
             raise
+
+    def _read_credential(self, data: dict) -> str:
+        """Plain on POSIX, sealed on Windows; a file in the other format is refused
+        rather than guessed at (a plain credential on Windows was never protected)."""
+        if self.sealer is None:
+            if "credential_protected" in data:
+                raise IdentityError(f"{self.path} was encrypted on Windows and cannot be used here; "
+                                    "forget and pair again.")
+            return str(data["credential"])
+        protected = data.get("credential_protected")
+        if "credential" in data or not isinstance(protected, dict) or protected.get("scheme") != self.sealer.scheme:
+            raise IdentityError(f"{self.path} is not encrypted for this Windows user; forget and pair again.")
+        try:
+            return self.sealer.unseal(base64.b64decode(protected["data"], validate=True)).decode("utf-8")
+        except (ValueError, KeyError, TypeError):
+            raise IdentityError(f"{self.path} cannot be decrypted by this Windows user "
+                                "(it was created by another user or on another computer); "
+                                "forget and pair again.") from None
 
     def forget(self) -> bool:
         """Deletes the local credential. Returns whether there was one."""

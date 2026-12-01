@@ -23,6 +23,8 @@ import psutil
 
 from aether_telemetry import DeviceId, TelemetrySnapshot, collect
 
+from .gpu import GpuReading, read_nvidia_gpus
+
 _SYSCTL = "/usr/sbin/sysctl"
 _SUBPROCESS_TIMEOUT_S = 2.0
 LIVE_CPU_SAMPLE_S = 0.5                 # the same light window the API uses
@@ -59,9 +61,20 @@ def _cpu_model(family: str) -> Optional[str]:
                 if line.lower().startswith("model name"):
                     return line.split(":", 1)[1].strip()
             return None
+        if family == "windows":
+            return _windows_cpu_name()
         return platform.processor() or None
-    except (OSError, subprocess.SubprocessError, ValueError):
+    except (OSError, ImportError, subprocess.SubprocessError, ValueError):
         return None
+
+
+def _windows_cpu_name() -> Optional[str]:
+    """The marketing name Windows shows in Task Manager (platform.processor()
+    only gives "Intel64 Family 6 Model ..."). Read-only registry access."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+        value, _ = winreg.QueryValueEx(key, "ProcessorNameString")
+    return str(value) if value else None
 
 
 def _os_version(family: str) -> Optional[str]:
@@ -107,12 +120,14 @@ class LiveReading:
     cpu_utilization_percent: Optional[float]
     memory_utilization_percent: Optional[float]
     uptime_s: Optional[float]
+    gpus: tuple[GpuReading, ...] = ()
 
     def capabilities(self) -> list[str]:
         """Only what was actually measured this time."""
         measured = [("telemetry.cpu", self.cpu_utilization_percent),
                     ("telemetry.memory", self.memory_utilization_percent),
-                    ("telemetry.uptime", self.uptime_s)]
+                    ("telemetry.uptime", self.uptime_s),
+                    ("telemetry.gpu", self.gpus or None)]
         return ["heartbeat", *[name for name, value in measured if value is not None]]
 
 
@@ -120,9 +135,11 @@ def _no_hardware_id() -> DeviceId:
     return DeviceId(None, "not read by the agent")
 
 
-def live_reading(read: Callable[..., TelemetrySnapshot] = collect) -> LiveReading:
+def live_reading(read: Callable[..., TelemetrySnapshot] = collect,
+                 read_gpus: Callable[[], list[GpuReading]] = read_nvidia_gpus) -> LiveReading:
     """One reading of current load (blocks for the 0.5 s CPU window)."""
     snapshot = read(LIVE_CPU_SAMPLE_S, device=_no_hardware_id)
     return LiveReading(cpu_utilization_percent=snapshot.cpu_utilization.value,
                        memory_utilization_percent=snapshot.memory_utilization.value,
-                       uptime_s=snapshot.uptime.value)
+                       uptime_s=snapshot.uptime.value,
+                       gpus=tuple(read_gpus()))

@@ -235,6 +235,24 @@ describe("RegisteredDevices", () => {
     renderWithAuth(<RegisteredDevices />, SIGNED_IN);
     expect(await screen.findByRole("heading", { name: "Your session ended" })).toBeInTheDocument();
   });
+
+  it("shows NVIDIA GPU readings exactly as reported, leaving out what the driver did not give", async () => {
+    const base = registeredDevice().last_reported!;
+    mockFetch((url) => url.pathname.endsWith("/pairings") ? { body: { items: [] } } : {
+      body: { items: [registeredDevice({ last_reported: { ...base,
+        capabilities: [...base.capabilities!, "telemetry.gpu"],
+        gpus: [
+          { vendor: "nvidia", name: "TEST_FIXTURE GPU", memory_total_bytes: 8 * 1024 ** 3, memory_free_bytes: 6 * 1024 ** 3,
+            utilization_percent: 12, temperature_c: 45, power_draw_w: 30.25 },
+          { vendor: "nvidia", name: "TEST_FIXTURE laptop GPU", memory_total_bytes: 4 * 1024 ** 3 },
+        ] } })] },
+    });
+    renderWithAuth(<RegisteredDevices />, SIGNED_IN);
+    const item = (await screen.findByRole("heading", { name: "TEST_FIXTURE desktop" })).closest("li")!;
+    expect(item).toHaveTextContent("TEST_FIXTURE GPU · 8.00 GiB VRAM (6.00 GiB free) · 12.0 % busy · 45 °C · 30.3 W");
+    expect(item).toHaveTextContent(/TEST_FIXTURE laptop GPU · 4\.00 GiB VRAM(?! \()/);
+    expect(item).not.toHaveTextContent(/laptop GPU · 4\.00 GiB VRAM · /);
+  });
 });
 
 describe("ActionsView", () => {

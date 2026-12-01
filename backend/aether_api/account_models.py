@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any, Literal, Optional
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .db_models import DEVICE_PLATFORMS
 
@@ -115,16 +115,17 @@ class ConnectivityModel(_Response):
 
 
 # Capabilities an agent may report. Only what the agent can actually do or
-# measure today; anything else (GPU, power, desktop) is rejected, not shown.
-AGENT_CAPABILITIES = ("telemetry.cpu", "telemetry.memory", "telemetry.uptime", "heartbeat")
-Capability = Literal["telemetry.cpu", "telemetry.memory", "telemetry.uptime", "heartbeat"]
+# measure today; anything else (power control, desktop) is rejected, not shown.
+AGENT_CAPABILITIES = ("telemetry.cpu", "telemetry.memory", "telemetry.uptime", "telemetry.gpu", "heartbeat")
+Capability = Literal["telemetry.cpu", "telemetry.memory", "telemetry.uptime", "telemetry.gpu", "heartbeat"]
+MAX_GPUS = 8
 _PRINTABLE = r"^[^\x00-\x1f\x7f]+$"
 
 
 class HardwareReport(_Request):
     """Hardware and OS facts read by the agent on the device. A field the agent
-    could not read is omitted (null), never guessed. There is no GPU field:
-    GPUs are not detected yet, so none can be claimed."""
+    could not read is omitted (null), never guessed. GPUs are reported
+    separately, with each heartbeat (``GpuReport``)."""
 
     os_family: Platform
     os_version: str = Field(min_length=1, max_length=64, pattern=_PRINTABLE)
@@ -133,6 +134,26 @@ class HardwareReport(_Request):
     cpu_logical_count: Optional[int] = Field(default=None, ge=1, le=4096)
     cpu_physical_count: Optional[int] = Field(default=None, ge=1, le=4096)
     memory_total_bytes: Optional[int] = Field(default=None, ge=1, le=2 ** 50)
+
+
+class GpuReport(_Request):
+    """One NVIDIA GPU as its driver reported it. Every reading is optional: a
+    driver that does not provide one (common for power on laptops) omits it."""
+
+    vendor: Literal["nvidia"]
+    name: str = Field(min_length=1, max_length=128, pattern=_PRINTABLE)
+    memory_total_bytes: Optional[int] = Field(default=None, ge=1, le=2 ** 50)
+    memory_free_bytes: Optional[int] = Field(default=None, ge=0, le=2 ** 50)
+    utilization_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    temperature_c: Optional[float] = Field(default=None, ge=-40, le=150)
+    power_draw_w: Optional[float] = Field(default=None, ge=0, le=2000)
+
+    @model_validator(mode="after")
+    def _free_within_total(self) -> "GpuReport":
+        if None not in (self.memory_total_bytes, self.memory_free_bytes) and \
+                self.memory_free_bytes > self.memory_total_bytes:  # type: ignore[operator]
+            raise ValueError("memory_free_bytes cannot exceed memory_total_bytes")
+        return self
 
 
 class ReportedStateModel(_Response):
@@ -146,6 +167,7 @@ class ReportedStateModel(_Response):
     cpu_utilization_percent: Optional[float] = None
     memory_utilization_percent: Optional[float] = None
     hardware: Optional[HardwareReport] = None
+    gpus: Optional[list[GpuReport]] = None
     capabilities: Optional[list[str]] = None
 
 
@@ -182,6 +204,7 @@ class HeartbeatRequest(_Sequenced):
     cpu_utilization_percent: Optional[float] = Field(default=None, ge=0, le=100)
     memory_utilization_percent: Optional[float] = Field(default=None, ge=0, le=100)
     hardware: HardwareReport
+    gpus: Optional[list[GpuReport]] = Field(default=None, min_length=1, max_length=MAX_GPUS)
     capabilities: list[Capability] = Field(max_length=len(AGENT_CAPABILITIES))
 
     @field_validator("capabilities")
@@ -190,6 +213,12 @@ class HeartbeatRequest(_Sequenced):
         if len(set(value)) != len(value):
             raise ValueError("capabilities must not repeat")
         return value
+
+    @model_validator(mode="after")
+    def _gpu_capability_matches(self) -> "HeartbeatRequest":
+        if ("telemetry.gpu" in self.capabilities) != bool(self.gpus):
+            raise ValueError("telemetry.gpu must be reported exactly when GPU readings are sent")
+        return self
 
 
 class GoodbyeRequest(_Sequenced):

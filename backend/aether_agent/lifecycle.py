@@ -61,8 +61,9 @@ class InstanceLock:
     def __enter__(self) -> "InstanceLock":
         handle = open(self.path, "a+b")
         try:
-            if os.name == "nt":                                    # untested on Windows
+            if os.name == "nt":
                 import msvcrt
+                handle.seek(0)                  # msvcrt locks from the current position; always byte 0
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
@@ -75,7 +76,11 @@ class InstanceLock:
 
     def __exit__(self, *exc: Any) -> None:
         if self._handle is not None:
-            self._handle.close()                                    # closing releases the lock
+            if os.name == "nt":                 # Windows asks for an explicit unlock before closing
+                import msvcrt
+                self._handle.seek(0)
+                msvcrt.locking(self._handle.fileno(), msvcrt.LK_UNLCK, 1)
+            self._handle.close()                # on POSIX, closing releases the lock
             self._handle = None
 
 
@@ -253,6 +258,8 @@ class Agent:
             value = getattr(reading, key)
             if value is not None:
                 body[key] = round(float(value), 3)
+        if reading.gpus:
+            body["gpus"] = [gpu.as_report() for gpu in reading.gpus]
         return self.transport.post("/devices/self/heartbeat", body, identity.credential)
 
     def _goodbye(self, identity: Identity) -> None:
