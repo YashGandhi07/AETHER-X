@@ -358,8 +358,8 @@
     "id": "agent-no-redirects",
     "breaks": "the agent never follows redirects",
     "file": "aether_agent/transport.py",
-    "find": "urllib.request.ProxyHandler({}), _NoRedirect())",
-    "replace": "urllib.request.ProxyHandler({}))",
+    "find": "[urllib.request.ProxyHandler({}), _NoRedirect()]",
+    "replace": "[urllib.request.ProxyHandler({})]",
     "tests": [
       "tests/test_agent.py",
       "-k",
@@ -370,8 +370,8 @@
     "id": "agent-no-env-proxy",
     "breaks": "environment proxies are ignored",
     "file": "aether_agent/transport.py",
-    "find": "urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())",
-    "replace": "urllib.request.build_opener(_NoRedirect())",
+    "find": "[urllib.request.ProxyHandler({}), _NoRedirect()]",
+    "replace": "[_NoRedirect()]",
     "tests": [
       "tests/test_agent.py",
       "-k",
@@ -412,6 +412,30 @@
       "tests/test_agent_windows.py",
       "-k",
       "plain_credential_is_refused"
+    ]
+  },
+  {
+    "id": "agent-ca-binding",
+    "breaks": "the credential is only sent to a server vouched for by the CA it was paired with",
+    "file": "aether_agent/lifecycle.py",
+    "find": "        if identity.server_ca_sha256 != self._ca_sha256:",
+    "replace": "        if False:",
+    "tests": [
+      "tests/api/test_secure_transport.py",
+      "-k",
+      "ca_changes"
+    ]
+  },
+  {
+    "id": "agent-tls-verification",
+    "breaks": "the server certificate and host name are verified",
+    "file": "aether_agent/tls.py",
+    "find": "    context.minimum_version = ssl.TLSVersion.TLSv1_2\n",
+    "replace": "    context.minimum_version = ssl.TLSVersion.TLSv1_2\n    context.check_hostname = False\n    context.verify_mode = ssl.CERT_NONE\n",
+    "tests": [
+      "tests/api/test_secure_transport.py",
+      "-k",
+      "untrusted_server_certificates"
     ]
   }
 ]

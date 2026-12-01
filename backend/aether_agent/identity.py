@@ -50,9 +50,12 @@ class Identity:
     state: Literal["pending", "paired"]
     claimed_at: datetime
     credential: str = field(repr=False)
+    # SHA-256 of the CA that vouched for an https server at pairing; None for http.
+    server_ca_sha256: Optional[str] = None
 
     def with_state(self, state: Literal["pending", "paired"]) -> "Identity":
-        return Identity(self.device_id, self.server_url, state, self.claimed_at, self.credential)
+        return Identity(self.device_id, self.server_url, state, self.claimed_at, self.credential,
+                        self.server_ca_sha256)
 
 
 class Sealer(Protocol):
@@ -120,12 +123,14 @@ class IdentityStore:
             credential = self._read_credential(data)
             identity = Identity(device_id=uuid.UUID(data["device_id"]), server_url=str(data["server_url"]),
                                 state=data["state"], claimed_at=datetime.fromisoformat(data["claimed_at"]),
-                                credential=credential)
+                                credential=credential, server_ca_sha256=data.get("server_ca_sha256"))
         except IdentityError:
             raise
         except (OSError, ValueError, KeyError, TypeError):
             raise IdentityError(f"{self.path} is unreadable or damaged; forget and pair again.") from None
-        if identity.state not in ("pending", "paired") or not identity.credential.startswith(CREDENTIAL_PREFIX):
+        fingerprint = identity.server_ca_sha256
+        if identity.state not in ("pending", "paired") or not identity.credential.startswith(CREDENTIAL_PREFIX) \
+                or (fingerprint is not None and not _is_sha256_hex(fingerprint)):
             raise IdentityError(f"{self.path} is damaged; forget and pair again.")
         return identity
 
@@ -136,6 +141,8 @@ class IdentityStore:
             "device_id": str(identity.device_id), "server_url": identity.server_url, "state": identity.state,
             "claimed_at": identity.claimed_at.astimezone(timezone.utc).isoformat(),
         }
+        if identity.server_ca_sha256 is not None:
+            record["server_ca_sha256"] = identity.server_ca_sha256
         if self.sealer is None:
             record["credential"] = identity.credential
         else:
@@ -183,6 +190,10 @@ class IdentityStore:
             return False
         self.path.unlink()
         return True
+
+
+def _is_sha256_hex(value: object) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in "0123456789abcdef" for ch in value)
 
 
 def _owner_mismatch(info: os.stat_result) -> bool:
