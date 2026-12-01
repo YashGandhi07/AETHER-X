@@ -91,6 +91,12 @@ Implemented:
       can talk HTTPS with a pinned private CA, hostname and expiry checks, and
       the CA bound to its credential; the server refuses proxy forwarding
       headers. Nothing listens beyond 127.0.0.1.
+- [x] **LAN readiness, prepared but not enabled** (Section 7C): one app-wide
+      policy refusing non-loopback clients (only three agent endpoints may
+      later open, over HTTPS); a validated listener launcher that refuses
+      0.0.0.0, public addresses and plain-HTTP LAN listeners and will not
+      start a LAN listener yet; an owner PKI tool (private CA, 90-day server
+      certificates, rotation); HSTS and Secure cookies over HTTPS.
 - [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
       and browser tests; C++ build and tests and the full Python suite on macOS,
       including the database tests against a throwaway PostgreSQL 18 cluster;

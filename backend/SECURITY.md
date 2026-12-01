@@ -198,29 +198,73 @@ current code prepares for, and what it already enforces.
   CRL/OCSP is planned for a single-owner private CA. A compromised device is
   revoked on the Devices page as today.
 
-**Required before any LAN or internet exposure** (none of this exists yet)
+## 7C LAN readiness (prepared; not enabled)
 
-1. The server listening only on a chosen LAN interface, with TLS required.
-   Plain HTTP stays loopback-only.
-2. Local-only checks changed to an explicit allowlist (for example, the
-   emergency stop and benchmarks stay loopback-only), and the
-   local-command-line exemption reviewed.
-3. `AETHER_SESSION_COOKIE_SECURE=1`, HSTS, and CORS origins for the real
-   dashboard host.
-4. Rate-limit keys per real client (no proxy, so the socket address).
-5. The agent's config allowing a non-loopback host only together with https
-   and a CA. Today every non-loopback address is refused.
-6. Owner-side certificate tooling and instructions, and a test on the real
-   Windows PC across the LAN.
-7. No firewall or router change is made by AETHER X; opening a port stays
-   the owner's explicit act.
+**One network policy for the whole app** (`aether_api/network.py`). Every
+request from a non-loopback address gets `403 local_only` before any route
+runs. Before 7C, `/health`, `/system` (hardware details) and the API docs
+had no loopback check of their own and relied only on the server being
+bound to 127.0.0.1; an accidental `--host 0.0.0.0` would have exposed them.
+The route-level checks stay as a second layer and are tested on their own.
+
+| Endpoints | Policy |
+|---|---|
+| `POST /devices/pair/claim`, `/devices/self/heartbeat`, `/devices/self/goodbye` | the only ones a later LAN step may open, to agents, over HTTPS only (`REMOTE_AGENT_ENDPOINTS`) |
+| everything else: owner and session routes, dashboard data, telemetry, benchmarks, actions (including the device action channel), health, system, docs | loopback only, permanently in this design |
+
+`REMOTE_AGENTS_AVAILABLE` is `False`. Tests show that turning it on would
+still refuse plain HTTP, other endpoints and other methods.
+
+**Listener** (`aether_api/listener.py`, `python -m aether_api.serve`):
+- Only IP literals are accepted. Loopback can be started, with or without TLS.
+- `0.0.0.0` and `::` (every network) are refused, as are public, link-local
+  and multicast addresses.
+- A private LAN address needs TLS with a certificate that names that
+  address, is not a CA, matches its key (key mode 0600), and has at least
+  7 days left.
+- `--check` validates such a listener, but starting it is refused
+  (`LAN_LISTENER_AVAILABLE = False`).
+- Uvicorn runs with proxy headers off, no forwarded-IP trust and no
+  `Server` header.
+
+**Certificates** (`python -m tools.pki`):
+- Creates a private EC P-256 CA, kept outside any Git repository (refused
+  otherwise), with keys mode 0600 in a 0700 folder.
+- Issues server certificates for named IPs and DNS names: 90 days by
+  default, 397 at most, server-auth only.
+- `inspect` shows the expiry and the SHA-256 fingerprint the agent pins.
+- Rotation is `issue-server --replace`. Agents keep working because they
+  trust the CA, which is tested end to end. A replaced CA means re-pairing:
+  that is the revocation path for a compromised CA. A compromised device
+  is revoked on the Devices page.
+
+**HTTPS-only browser protections:** responses over HTTPS carry
+`Strict-Transport-Security: max-age=31536000`, and the session cookie is
+`Secure` whenever the request came over HTTPS (or
+`AETHER_SESSION_COOKIE_SECURE=1`). CSRF rules are unchanged.
+
+**Rate limits:** stored in PostgreSQL, so they survive restarts (tested).
+They are keyed by the socket address, and forwarding headers are refused
+with 400, so a limited client cannot reset its identity (tested).
+
+**Still required before any LAN exposure:**
+1. Deciding to turn on `LAN_LISTENER_AVAILABLE` and
+   `REMOTE_AGENTS_AVAILABLE`, and adjusting the device routes' own
+   loopback checks for exactly the three allowlisted endpoints.
+2. The agent's config accepting a non-loopback https server with a CA.
+   Every non-loopback address is still refused.
+3. CORS origins and dashboard access for a real HTTPS host, if the owner
+   dashboard is ever served beyond loopback (not planned in 7C).
+4. A real test across the LAN with the Windows PC.
+5. Any firewall or router change stays the owner's explicit act; AETHER X
+   makes none.
 
 ## Remaining threats and limitations
 
-* **Not for remote use yet.** Everything listens on loopback only. TLS works
-  between the agent and server on loopback (Section 7B), but the
-  requirements listed under "Required before any LAN or internet exposure"
-  are not met.
+* **Not for remote use yet.** Everything listens on loopback only, and the
+  app refuses non-loopback clients even if bound elsewhere. TLS works on
+  loopback (7B) and a LAN listener can be validated (7C), but the steps
+  under "Still required before any LAN exposure" are not done.
 * **Reads from the dashboard origin.** A script served on an allowed origin
   while you are signed in can still READ what the dashboard reads (device
   and action lists), though it can no longer change anything. Do not run

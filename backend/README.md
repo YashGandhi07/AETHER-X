@@ -26,7 +26,7 @@ backend/.venv/bin/python -m pip install -r backend/requirements-dev.txt   # or r
 ## Run the API
 
 ```bash
-backend/.venv/bin/uvicorn aether_api.main:app --app-dir backend --host 127.0.0.1 --port 8000
+cd backend && .venv/bin/python -m aether_api.serve        # 127.0.0.1:8000, proxy headers off
 
 curl http://127.0.0.1:8000/api/v1/health
 curl http://127.0.0.1:8000/api/v1/system
@@ -235,17 +235,21 @@ default 30), `--state-dir`, and `--tls-ca-file` (required for an `https`
 server: the CA certificate that signed the server's certificate; it becomes
 the only CA the agent trusts, and its fingerprint is saved at pairing).
 
-To try TLS on this machine, start the API with a certificate for
-`127.0.0.1` from a private CA, still bound to loopback, and pair against it:
+To try TLS on this machine, make a private CA outside the repository, issue
+a certificate for `127.0.0.1`, serve on loopback and pair against it:
 
 ```bash
-backend/.venv/bin/uvicorn aether_api.main:app --app-dir backend --host 127.0.0.1 --port 8443 \
-  --ssl-certfile server.crt --ssl-keyfile server.key
-.venv/bin/python -m aether_agent --server https://127.0.0.1:8443 --tls-ca-file ca.crt pair
+cd backend
+.venv/bin/python -m tools.pki create-ca ~/aether-pki
+.venv/bin/python -m tools.pki issue-server ~/aether-pki --ip 127.0.0.1
+.venv/bin/python -m aether_api.serve --port 8443 --tls-cert ~/aether-pki/server.crt --tls-key ~/aether-pki/server.key
+.venv/bin/python -m aether_agent --server https://127.0.0.1:8443 --tls-ca-file ~/aether-pki/ca.crt pair
 ```
 
-See `SECURITY.md` (Section 7B) for the design and what is still required
-before any LAN access.
+`python -m aether_api.serve --host <LAN address> … --check` validates a LAN
+listener and its certificate but will not start one. See `SECURITY.md`
+(Sections 7B and 7C) for the design and what is still required before any
+LAN access.
 
 | Part | What it does |
 |---|---|
