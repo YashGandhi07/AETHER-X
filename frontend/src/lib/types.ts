@@ -212,6 +212,17 @@ export interface HardwareReport {
   memory_total_bytes?: number | null;
 }
 
+/** One NVIDIA GPU as its driver reported it; readings the driver did not give are absent. */
+export interface GpuReport {
+  vendor: "nvidia";
+  name: string;
+  memory_total_bytes?: number | null;
+  memory_free_bytes?: number | null;
+  utilization_percent?: number | null;
+  temperature_c?: number | null;
+  power_draw_w?: number | null;
+}
+
 export interface RegisteredDevice {
   id: string;
   name: string;
@@ -237,6 +248,7 @@ export interface RegisteredDevice {
     cpu_utilization_percent?: number | null;
     memory_utilization_percent?: number | null;
     hardware?: HardwareReport | null;
+    gpus?: GpuReport[] | null;
     capabilities?: string[] | null;
   } | null;
   created_at_utc: string;

@@ -6,7 +6,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatBytes, formatDuration, formatPercent, formatUtc } from "@/lib/format";
-import type { Pairing, PairingCreated, Platform, RegisteredDevice } from "@/lib/types";
+import type { GpuReport, Pairing, PairingCreated, Platform, RegisteredDevice } from "@/lib/types";
 import { useApi } from "@/lib/useApi";
 
 import { Badge, EmptyState, ErrorState, LoadingState } from "./ui";
@@ -35,6 +35,18 @@ export function DeviceStatus({ device }: { device: RegisteredDevice }) {
     case "revoked":
       return <Badge tone="danger">Revoked</Badge>;
   }
+}
+
+/** Only the readings the driver gave; a missing one is left out, not shown as zero. */
+export function gpuText(gpu: GpuReport): string {
+  const memory = gpu.memory_total_bytes != null
+    ? `${formatBytes(gpu.memory_total_bytes)} VRAM${gpu.memory_free_bytes != null ? ` (${formatBytes(gpu.memory_free_bytes)} free)` : ""}`
+    : null;
+  return [gpu.name, memory,
+    gpu.utilization_percent != null && `${formatPercent(gpu.utilization_percent)} busy`,
+    gpu.temperature_c != null && `${Math.round(gpu.temperature_c)} °C`,
+    gpu.power_draw_w != null && `${gpu.power_draw_w.toFixed(1)} W`,
+  ].filter(Boolean).join(" · ");
 }
 
 function ContactLine({ device }: { device: RegisteredDevice }) {
@@ -115,7 +127,9 @@ function DeviceItem({ device, csrf, onChanged }: { device: RegisteredDevice; csr
         <dt>Memory</dt>
         <dd>{hw?.memory_total_bytes != null ? formatBytes(hw.memory_total_bytes) : NOT_REPORTED}</dd>
         <dt>GPU</dt>
-        <dd className="faint">Not reported (the agent does not detect GPUs yet)</dd>
+        {report?.gpus?.length
+          ? <dd>{report.gpus.map((gpu, index) => <div key={index}>{gpuText(gpu)}</div>)}</dd>
+          : <dd className="faint">Not reported (only NVIDIA GPUs are detected)</dd>}
         <dt>Capabilities</dt>
         <dd>{report?.capabilities?.length ? report.capabilities.join(", ") : NOT_REPORTED}</dd>
         <dt>Device id</dt>
