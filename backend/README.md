@@ -170,6 +170,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `benchmark_busy` | 429 | another benchmark is running (`Retry-After: 5`) |
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
+| `proxy_headers_not_accepted` | 400 | the request carried `Forwarded`, `X-Forwarded-*` or `X-Real-IP`; AETHER X is never run behind a proxy |
 | `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
 | `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
 | `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
@@ -230,13 +231,28 @@ cd backend
 
 Options go before the command: `--server` (default `http://127.0.0.1:8000`;
 only loopback addresses are accepted for now), `--interval` (15-300 s,
-default 30), `--state-dir`.
+default 30), `--state-dir`, and `--tls-ca-file` (required for an `https`
+server: the CA certificate that signed the server's certificate; it becomes
+the only CA the agent trusts, and its fingerprint is saved at pairing).
+
+To try TLS on this machine, start the API with a certificate for
+`127.0.0.1` from a private CA, still bound to loopback, and pair against it:
+
+```bash
+backend/.venv/bin/uvicorn aether_api.main:app --app-dir backend --host 127.0.0.1 --port 8443 \
+  --ssl-certfile server.crt --ssl-keyfile server.key
+.venv/bin/python -m aether_agent --server https://127.0.0.1:8443 --tls-ca-file ca.crt pair
+```
+
+See `SECURITY.md` (Section 7B) for the design and what is still required
+before any LAN access.
 
 | Part | What it does |
 |---|---|
 | `config` | validates settings; refuses non-loopback servers, out-of-range intervals |
 | `identity` | the device credential: one JSON file, mode `0600`, in a `0700` folder outside any Git repository (`~/Library/Application Support/AETHER X Agent` on macOS, `%LOCALAPPDATA%\AETHER X Agent` on Windows); refuses links, junctions, other owners, loose permissions. On Windows the credential is encrypted with DPAPI for the current user |
-| `transport` | standard-library HTTP: timeouts, 64 KiB response cap, no redirects, environment proxies ignored |
+| `transport` | standard-library HTTP(S): timeouts, 64 KiB response cap, no redirects, environment proxies ignored; HTTPS only with the context from `tls` |
+| `tls` | the agent's TLS client context: one pinned CA (never the system store), host-name and expiry checks, TLS 1.2+; the CA fingerprint bound to the credential |
 | `collector` | OS, architecture, CPU model and counts, total memory and, each heartbeat, CPU/memory load and uptime (0.5 s CPU window). No hardware identifiers |
 | `gpu` | NVIDIA only: name, total and free VRAM, utilization, temperature and power draw from a read-only `nvidia-smi --query-gpu`, run from the driver's install folder (never from `PATH`) with a 5 s timeout. Readings the driver does not give are left out |
 | `windows` | Win32 calls through `ctypes`: DPAPI, and a console handler that sends the goodbye when the window is closed or Windows logs off or shuts down |

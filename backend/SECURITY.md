@@ -148,12 +148,79 @@ NVIDIA, with bounded values, at most 8 GPUs, and only together with the
 The dashboard's Actions page is read-only. Requesting, approving, rejecting
 and cancelling are available through the API only.
 
+## 7B Cross-device communication (foundation; not enabled)
+
+Nothing listens beyond 127.0.0.1 yet. This section is the design the
+current code prepares for, and what it already enforces.
+
+**Trust boundaries once devices talk across a network**
+
+| Party | Trusts | Is trusted for |
+|---|---|---|
+| Server (this Mac) | its own TLS key; nothing a client claims about its address | owner sessions, device credentials, pairing decisions |
+| Registered computer agent | one CA certificate the owner gave it, pinned at pairing | its own hardware reports; never runs what the server sends |
+| Owner's browser / future iPhone client | the server's certificate (system trust or an installed private CA) | nothing beyond its session; every write still needs CSRF |
+| The network in between | nothing | nothing; every byte is inside TLS |
+
+**What the agent already enforces (tested on loopback)**
+
+* `https` servers need `--tls-ca-file`. That CA is the only trust anchor:
+  the system trust store is never used. The certificate must chain to it,
+  be within its validity period and name the host the agent connects to,
+  with TLS 1.2 or newer. Any failure ends the handshake before a request,
+  so neither a pairing code nor a credential is sent.
+* The CA's SHA-256 fingerprint is saved with the credential at pairing. The
+  credential is never sent to a server vouched for by another CA, even at
+  the same address. The address check (exact scheme, host and port) still
+  applies, so switching a paired device from http to https means pairing
+  again. That is deliberate: it is a new trust decision.
+* Pairing stays owner-approved with a confirmation code. Heartbeats keep
+  their sequence numbers, freshness window, rate limit and revocation
+  (401 stops the agent). Requests time out, failures back off up to
+  `max_backoff_s`, and stopping ends any wait.
+* The server refuses `Forwarded`, `X-Forwarded-*` and `X-Real-IP` with
+  `400 proxy_headers_not_accepted`. Uvicorn otherwise rewrites the client
+  address from `X-Forwarded-For` on loopback connections, which would let
+  a request relayed by any local proxy pass the local-only checks.
+
+**Certificate lifecycle (design for the LAN step)**
+
+* *Provisioning:* the owner creates a private CA offline, keeps its key off
+  the server, and issues the server a certificate for its LAN name and
+  address. Agents receive only the CA certificate, copied by the owner, and
+  check its fingerprint at pairing time.
+* *Rotation:* server certificates are short-lived (90 days or less) and can
+  be replaced at any time by the same CA without touching agents. Replacing
+  the CA means re-pairing each device, by design.
+* *Expiry and revocation:* an expired or wrongly named certificate is
+  refused (tested). A compromised server key is handled by issuing a new
+  certificate and, if the CA key is in doubt, a new CA plus re-pairing; no
+  CRL/OCSP is planned for a single-owner private CA. A compromised device is
+  revoked on the Devices page as today.
+
+**Required before any LAN or internet exposure** (none of this exists yet)
+
+1. The server listening only on a chosen LAN interface, with TLS required.
+   Plain HTTP stays loopback-only.
+2. Local-only checks changed to an explicit allowlist (for example, the
+   emergency stop and benchmarks stay loopback-only), and the
+   local-command-line exemption reviewed.
+3. `AETHER_SESSION_COOKIE_SECURE=1`, HSTS, and CORS origins for the real
+   dashboard host.
+4. Rate-limit keys per real client (no proxy, so the socket address).
+5. The agent's config allowing a non-loopback host only together with https
+   and a CA. Today every non-loopback address is refused.
+6. Owner-side certificate tooling and instructions, and a test on the real
+   Windows PC across the LAN.
+7. No firewall or router change is made by AETHER X; opening a port stays
+   the owner's explicit act.
+
 ## Remaining threats and limitations
 
-* **Not for remote use yet.** Everything is plain HTTP on loopback. Before any
-  access from another device: TLS, `AETHER_SESSION_COOKIE_SECURE=1`, rate-limit
-  keys that identify real clients (behind a proxy every client looks the
-  same), and a review of the local-command-line exemption above.
+* **Not for remote use yet.** Everything listens on loopback only. TLS works
+  between the agent and server on loopback (Section 7B), but the
+  requirements listed under "Required before any LAN or internet exposure"
+  are not met.
 * **Reads from the dashboard origin.** A script served on an allowed origin
   while you are signed in can still READ what the dashboard reads (device
   and action lists), though it can no longer change anything. Do not run

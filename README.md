@@ -79,9 +79,30 @@ Implemented:
       pairs a computer with owner approval and sends authenticated heartbeats
       with real OS, CPU and memory information; online, stale, offline and
       revoked states on the Devices page. Foreground only, nothing installed,
-      no command execution. Tested on macOS.
+      no command execution. Run on macOS.
+- [x] **Windows agent and NVIDIA GPU readings** (Section 7A): DPAPI-protected
+      credential, Windows-safe locking and shutdown, read-only `nvidia-smi`
+      readings and an offline `probe` command. Tested on GitHub's Windows
+      runners only; **not yet run on a real Windows PC or GPU.**
+- [x] **Performance Investigator**: compares two like-for-like saved
+      experiments (`/benchmarks/compare`), keeping observed differences
+      apart from what a Mann-Whitney U test on the samples supports.
+- [x] **Secure transport foundation** (Section 7B, loopback only): the agent
+      can talk HTTPS with a pinned private CA, hostname and expiry checks, and
+      the CA bound to its credential; the server refuses proxy forwarding
+      headers. Nothing listens beyond 127.0.0.1.
 - [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
       and browser tests; C++ build and tests and the full Python suite on macOS,
-      including the database tests against a throwaway PostgreSQL 18 cluster.
+      including the database tests against a throwaway PostgreSQL 18 cluster;
+      the agent's Windows tests on a Windows runner.
 
-Not started yet: `gpu/`, `ml/`, `infra/` and `docs/` are placeholders.
+Pending:
+
+- [ ] Real Windows PC checks: the RTX 4060 Ti `probe`, pairing, and
+      console-close, log-off and shutdown handling.
+- [ ] Cross-device access over the LAN (see `backend/SECURITY.md`, Section
+      7B, for what it requires).
+- [ ] Remote desktop, game streaming, power management, the iPhone app.
+
+Not started yet: `gpu/`, `ml/` and `infra/` are placeholders. `docs/`
+holds the project handoff (`docs/HANDOFF.md`).
