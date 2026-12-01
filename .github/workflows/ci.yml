@@ -97,3 +97,22 @@ jobs:
           AETHER_REQUIRE_INTEGRATION: "1"
           AETHER_REQUIRE_DATABASE: "1"
         run: python -m pytest backend
+
+  windows-agent:
+    name: Desktop agent (Windows)
+    # Runs the agent's Windows tests against the real Win32 API: DPAPI, the
+    # console lock and the registry CPU name. No database, server or GPU is
+    # involved (hosted runners have no NVIDIA GPU, so GPU code is tested with
+    # fakes only).
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - run: python -m pip install -r backend/requirements-dev.txt
+      - name: Agent tests on Windows
+        run: python -m pytest backend/tests/test_agent_windows.py
