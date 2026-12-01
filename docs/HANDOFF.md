@@ -53,9 +53,10 @@ offline `probe` command.
 Real data check (dev database, read-only): two saved
 `row_sums_row_major` experiments with identical settings (1,048,576
 elements, 1 thread, 12 samples each). Medians 0.4139 ms → 0.4028 ms
-(−2.68 %, speedup 1.027), exact p = 0.010: a supported difference with
-no setting change, so it reflects run-to-run conditions. The response
-says so.
+(−2.68 %, speedup 1.027), exact p = 0.010. With no setting changed, this
+is run-to-run variation, not an improvement; and because samples within a
+run are not independent, p understates the uncertainty. The response
+says both.
 
 Limitations: only the same workload and input size can be compared (no
 row-major vs column-major yet); the selectors list the newest 100

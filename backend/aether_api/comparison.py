@@ -68,7 +68,7 @@ def compare(baseline: BenchmarkRunResponse, candidate: BenchmarkRunResponse) -> 
     return BenchmarkComparisonResponse(
         baseline=_summary(baseline), candidate=_summary(candidate),
         comparable=not incompatibilities, incompatibilities=incompatibilities, differences=differences,
-        result=result, notes=_notes(baseline, candidate, differences) if result else [], time_unit="ms",
+        result=result, notes=_notes(baseline, candidate, differences, result) if result else [], time_unit="ms",
     )
 
 
@@ -153,8 +153,12 @@ def _verdict(test: Optional[TestResult], base_median: float, cand_median: float)
 
 
 def _notes(baseline: BenchmarkRunResponse, candidate: BenchmarkRunResponse,
-           differences: list[ComparisonDifferenceModel]) -> list[str]:
+           differences: list[ComparisonDifferenceModel], result: ComparisonResultModel) -> list[str]:
     notes = []
+    if result.verdict in ("faster", "slower"):
+        notes.append("Each side is one run, and samples within a run share its conditions rather than being "
+                     "independent, so the p-value understates the uncertainty. Repeat both experiments "
+                     "before treating this as a reliable change.")
     for side, run in (("baseline", baseline), ("candidate", candidate)):
         cv = coefficient_of_variation_percent(run)
         if cv is not None and cv > NOISY_CV_PERCENT:

@@ -121,6 +121,13 @@ def test_setting_differences_are_listed_with_their_caveats() -> None:
     assert "compiled differently" in notes
 
 
+def test_a_supported_difference_is_not_presented_as_a_reliable_change() -> None:
+    notes = " ".join(compare(_run(SLOW), _run(FAST)).notes)
+    assert "understates the uncertainty" in notes and "Repeat both experiments" in notes
+    overlapping = compare(_run([1.0, 3.0, 5.0, 7.0, 9.0, 11.0]), _run([2.0, 4.0, 6.0, 8.0, 10.0, 12.0]))
+    assert not any("understates" in note for note in overlapping.notes)
+
+
 def test_identical_settings_attribute_differences_to_run_conditions() -> None:
     comparison = compare(_run(SLOW), _run(FAST))
     assert comparison.differences == []

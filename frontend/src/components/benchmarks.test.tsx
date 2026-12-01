@@ -71,9 +71,9 @@ describe("Compare experiments", () => {
     const candidate = screen.getByLabelText("Candidate");
     expect(within(candidate).queryByRole("option", { name: /4,194,304/ })).toBeNull();
     await userEvent.selectOptions(candidate, B);
-    expect(await screen.findByText("Candidate faster")).toBeInTheDocument();
+    expect(await screen.findByText("Faster in these runs")).toBeInTheDocument();
     expect(calls).toContain(`/api/v1/benchmarks/compare?baseline=${A}&candidate=${B}`);
-    expect(screen.getByText(/−0\.1000 ms \(−20\.0 %\).*1\.250×.*p = < 0\.001.*95\.0 % of sample pairs/)).toBeInTheDocument();
+    expect(screen.getByText(/−0\.1000 ms \(−20\.0 %\).*1\.250×.*p = < 0\.001.*95\.0 % of sample pairs.*not that the change is reliable/)).toBeInTheDocument();
     expect(screen.getByText("TEST_FIXTURE note")).toBeInTheDocument();
     expect(screen.getByText("None of the recorded settings differ.")).toBeInTheDocument();
     expect(screen.getByRole("row", { name: /Median 0\.5000 ms 0\.4000 ms/ })).toBeInTheDocument();

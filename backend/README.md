@@ -149,10 +149,12 @@ The result separates what was observed from what the samples support:
   side has fewer than 5 samples. `probability_candidate_faster` is the share
   of sample pairs in which the candidate's sample is faster.
 
-The test treats samples as independent. Samples from one run share its
-conditions, so two runs with identical settings can differ significantly;
-the response says so when no setting differs. A significant difference shows
-that the times differ, not why.
+The test treats samples as independent, but samples from one run share its
+conditions, so the p-value understates the uncertainty: two runs with
+identical settings can differ "significantly". A `faster` or `slower`
+verdict therefore means these two runs differ, not that a change is reliable
+or what caused it. The response's notes say so, and also say when no setting
+differs. Repeating both experiments is the way to confirm a change.
 
 Errors always use one shape, with the request id also sent in the `X-Request-ID` header:
 

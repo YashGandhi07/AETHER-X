@@ -56,7 +56,7 @@ test("comparison page shows a result without sideways scrolling", async ({ page 
   await expect(page).toHaveURL("/benchmarks/compare");
   await page.getByLabel("Baseline").selectOption(COMPARE_A);
   await page.getByLabel("Candidate").selectOption(COMPARE_B);
-  await expect(page.getByText("Candidate faster")).toBeVisible();
+  await expect(page.getByText("Faster in these runs")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Timing per call" })).toBeVisible();
   const contentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
   expect(contentWidth).toBeLessThanOrEqual(page.viewportSize()!.width);

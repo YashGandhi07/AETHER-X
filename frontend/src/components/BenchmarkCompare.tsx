@@ -15,8 +15,8 @@ import { Badge, EmptyState, ErrorState, LoadingState, PageHeader } from "./ui";
 const SELECTABLE = 100;
 
 const VERDICT_BADGES = {
-  faster: { tone: "ok", label: "Candidate faster" },
-  slower: { tone: "danger", label: "Candidate slower" },
+  faster: { tone: "ok", label: "Faster in these runs" },
+  slower: { tone: "danger", label: "Slower in these runs" },
   no_significant_difference: { tone: "neutral", label: "No supported difference" },
   insufficient_samples: { tone: "warn", label: "Too few samples" },
 } as const;
@@ -52,8 +52,10 @@ export function verdictSentence(comparison: BenchmarkComparison): string {
     case "slower":
       return `The candidate's median time is ${change} relative to the baseline` +
         `${result.speedup !== null ? `, a speedup of ${result.speedup.toFixed(3)}×` : ""}. ` +
-        `The Mann-Whitney U test supports this difference (p = ${formatP(test!.p_value)}, α = ${test!.alpha}); ` +
-        `in ${formatPercent(100 * test!.probability_candidate_faster)} of sample pairs the candidate sample is faster.`;
+        `The samples differ more than chance alone would explain if they were independent ` +
+        `(Mann-Whitney U, p = ${formatP(test!.p_value)}, α = ${test!.alpha}); ` +
+        `in ${formatPercent(100 * test!.probability_candidate_faster)} of sample pairs the candidate sample is faster. ` +
+        "This shows that these two runs differ, not that the change is reliable or what caused it.";
     case "no_significant_difference":
       return `The medians differ by ${change}, but the test does not support a difference ` +
         `(p = ${formatP(test!.p_value)}, α = ${test!.alpha}): the samples overlap too much to rule out chance.`;
