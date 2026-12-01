@@ -50,6 +50,40 @@ def test_heartbeat_records_the_reported_hardware_and_capabilities(env: Env, pair
     assert "seq" not in reported and "sent_at_utc" not in reported   # protocol fields are not "state"
 
 
+GPU = {"vendor": "nvidia", "name": "TEST_FIXTURE GPU", "memory_total_bytes": 8 * 1024 ** 3,
+       "memory_free_bytes": 6 * 1024 ** 3, "utilization_percent": 12.0, "temperature_c": 45.0, "power_draw_w": 30.5}
+WITH_GPU = ["heartbeat", "telemetry.cpu", "telemetry.gpu"]
+
+
+def test_heartbeat_records_gpu_readings_and_omits_what_was_not_reported(env: Env, paired: Any) -> None:
+    owner, _, agent = paired
+    partial = {"vendor": "nvidia", "name": "TEST_FIXTURE laptop GPU", "memory_total_bytes": 4 * 1024 ** 3}
+    assert agent.heartbeat(gpus=[GPU, partial], capabilities=WITH_GPU).status_code == 200
+    reported = _device(owner, agent)["last_reported"]
+    assert reported["gpus"][0] == GPU
+    assert reported["gpus"][1] == {**partial, "memory_free_bytes": None, "utilization_percent": None,
+                                   "temperature_c": None, "power_draw_w": None}
+    assert "telemetry.gpu" in reported["capabilities"]
+
+
+@pytest.mark.parametrize("change", [
+    {"capabilities": WITH_GPU},                                         # claims GPU telemetry without readings
+    {"gpus": [GPU]},                                                    # readings without the capability
+    {"gpus": [], "capabilities": WITH_GPU},
+    {"gpus": [GPU] * 9, "capabilities": WITH_GPU},
+    {"gpus": [{**GPU, "vendor": "amd"}], "capabilities": WITH_GPU},
+    {"gpus": [{**GPU, "memory_free_bytes": 9 * 1024 ** 3}], "capabilities": WITH_GPU},   # more free than total
+    {"gpus": [{**GPU, "temperature_c": 500}], "capabilities": WITH_GPU},
+    {"gpus": [{**GPU, "utilization_percent": -1}], "capabilities": WITH_GPU},
+    {"gpus": [{**GPU, "name": "evil\nlog line"}], "capabilities": WITH_GPU},
+    {"gpus": [{**GPU, "fan_speed": 50}], "capabilities": WITH_GPU},    # fields we do not accept
+])
+def test_malformed_gpu_reports_are_refused(env: Env, paired: Any, change: dict[str, Any]) -> None:
+    owner, _, agent = paired
+    assert agent.heartbeat(**change).status_code == 422
+    assert _device(owner, agent)["last_reported"] is None
+
+
 def test_status_moves_through_online_stale_offline_and_stopped(env: Env, paired: Any) -> None:
     owner, _, agent = paired
     fresh = _device(owner, agent)
@@ -116,7 +150,7 @@ def test_reported_os_must_match_the_paired_platform(env: Env, paired: Any) -> No
 @pytest.mark.parametrize("change", [
     {"capabilities": ["gpu.nvidia"]},                                   # not a capability we can claim
     {"capabilities": ["heartbeat", "heartbeat"]},
-    {"hardware": {"os_family": "linux", "os_version": "1", "architecture": "x", "gpu": "RTX"}},  # no GPU field
+    {"hardware": {"os_family": "linux", "os_version": "1", "architecture": "x", "gpu": "RTX"}},  # GPUs go in "gpus"
     {"hardware": {"os_family": "linux", "os_version": "1", "architecture": "bad arch!"}},
     {"hardware": {"os_family": "linux", "os_version": "x" * 65, "architecture": "x"}},
     {"hardware": {"os_family": "linux", "os_version": "evil\nlog line", "architecture": "x"}},
