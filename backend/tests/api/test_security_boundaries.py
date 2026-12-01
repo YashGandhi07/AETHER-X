@@ -188,7 +188,7 @@ def test_parallel_pairing_code_guesses_cannot_exceed_the_limit(env: Env) -> None
     barrier = threading.Barrier(15)
 
     def guess() -> None:
-        agent = FakeAgent(env.client())
+        agent = env.agent()
         barrier.wait()
         statuses.append(agent.claim("ZZZZ-ZZZZ-ZZZZ").status_code)
 
@@ -223,7 +223,7 @@ def test_successful_sign_in_clears_the_clients_failures(env: Env) -> None:
 def test_rate_limit_rows_hold_no_secrets_and_are_pruned(env: Env) -> None:
     client = env.client()
     client.post("/api/v1/auth/login", json={"username": OWNER, "password": "TEST_FIXTURE secret guess"})
-    FakeAgent(env.client()).claim("QQQQ-QQQQ-QQQQ")
+    env.agent().claim("QQQQ-QQQQ-QQQQ")
     with env.db.session() as session:
         rows = session.scalars(select(RateLimitAttempt)).all()
     assert {(r.scope, r.key) for r in rows} == {("login", "client:127.0.0.1"), ("login", "global"),
@@ -263,7 +263,7 @@ def test_secrets_never_appear_in_logs(env: Env, caplog: pytest.LogCaptureFixture
     csrf = login(owner)
     created = owner.post("/api/v1/devices/pairings", headers=owner_headers(csrf),
                          json={"name": "TEST_FIXTURE logged", "platform": "linux"}).json()
-    agent = FakeAgent(env.client())
+    agent = env.agent()
     agent.claim(created["pairing_code"])
     owner.post(f"/api/v1/devices/pairings/{created['pairing']['id']}/approve", headers=owner_headers(csrf),
                json={"confirmation_code": agent.confirmation_code})

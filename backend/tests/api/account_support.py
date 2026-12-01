@@ -58,6 +58,10 @@ class Env:
     def client(self, host: tuple[str, int] = LOCAL) -> TestClient:
         return TestClient(self.app, raise_server_exceptions=False, client=host)
 
+    def agent(self, host: tuple[str, int] = LOCAL, platform: str = "linux") -> "FakeAgent":
+        """A TEST DOUBLE agent on the same fake clock as the server."""
+        return FakeAgent(self.client(host), self.clock, platform)
+
 
 def make_env(db: Database, *, settings: Optional[Settings] = None, create_owner: bool = True,
              telemetry_service: Optional[TelemetryService] = None) -> Env:
@@ -90,8 +94,11 @@ class FakeAgent:
     """TEST DOUBLE device agent: claims a pairing code, then reports and
     executes allowlisted actions by returning canned, synthetic results."""
 
-    def __init__(self, client: TestClient) -> None:
+    def __init__(self, client: TestClient, clock: Optional[FakeClock] = None, platform: str = "linux") -> None:
         self.client = client
+        self.clock = clock or FakeClock()
+        self.platform = platform
+        self.seq = 0
         self.device_id: Optional[uuid.UUID] = None
         self.credential: Optional[str] = None
         self.confirmation_code: Optional[str] = None
@@ -109,9 +116,25 @@ class FakeAgent:
             self.confirmation_code = body["confirmation_code"]
         return response
 
-    def heartbeat(self, **report: Any) -> Any:
-        return self.client.post("/api/v1/devices/self/heartbeat", headers=self.auth,
-                                json={"agent_version": "0.0.0-test-fixture", **report})
+    def next_seq(self) -> int:
+        self.seq += 1
+        return self.seq
+
+    def heartbeat(self, *, seq: Optional[int] = None, **report: Any) -> Any:
+        body: dict[str, Any] = {
+            "seq": seq if seq is not None else self.next_seq(),
+            "sent_at_utc": self.clock.now.isoformat(),
+            "agent_version": "0.0.0-test-fixture", "interval_s": 30,
+            "hardware": {"os_family": self.platform, "os_version": "TEST_FIXTURE 1.0", "architecture": "fixture64",
+                         "cpu_model": "TEST_FIXTURE CPU", "cpu_logical_count": 4, "memory_total_bytes": 8 * 1024 ** 3},
+            "capabilities": ["heartbeat", "telemetry.cpu"],
+            **report,
+        }
+        return self.client.post("/api/v1/devices/self/heartbeat", headers=self.auth, json=body)
+
+    def goodbye(self, *, seq: Optional[int] = None) -> Any:
+        return self.client.post("/api/v1/devices/self/goodbye", headers=self.auth, json={
+            "seq": seq if seq is not None else self.next_seq(), "sent_at_utc": self.clock.now.isoformat()})
 
     def take(self) -> Any:
         return self.client.post("/api/v1/devices/self/actions/next", headers=self.auth)
@@ -129,7 +152,7 @@ def pair_device(env: Env, owner: TestClient, csrf: str, name: str = "TEST_FIXTUR
     created = owner.post("/api/v1/devices/pairings", headers=owner_headers(csrf),
                          json={"name": name, "platform": platform})
     assert created.status_code == 201, created.text
-    agent = FakeAgent(env.client())
+    agent = env.agent(platform=platform)
     assert agent.claim(created.json()["pairing_code"]).status_code == 201
     approved = owner.post(f"/api/v1/devices/pairings/{created.json()['pairing']['id']}/approve",
                           headers=owner_headers(csrf), json={"confirmation_code": agent.confirmation_code})

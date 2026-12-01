@@ -13,7 +13,8 @@ Owner (session cookie; CSRF token for writes):
 Device agents (not browsers):
 
     POST /api/v1/devices/pair/claim          exchange a pairing code for a (pending) credential
-    POST /api/v1/devices/self/heartbeat      authenticated contact + self-reported state
+    POST /api/v1/devices/self/heartbeat      authenticated contact + self-reported hardware and state
+    POST /api/v1/devices/self/goodbye        the agent is stopping cleanly
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from ..account_models import (
     ConnectivityModel,
     DeviceListResponse,
     DeviceModel,
+    GoodbyeRequest,
     HeartbeatRequest,
     PairingApproveRequest,
     PairingClaimRequest,
@@ -40,7 +42,14 @@ from ..account_models import (
 )
 from ..auth import SessionInfo
 from ..db_models import Device, DevicePairing, DeviceState
-from ..devices import MAX_CONFIRMATION_ATTEMPTS, ONLINE_WINDOW_S, DevicePrincipal, DeviceService, connectivity
+from ..devices import (
+    MAX_CONFIRMATION_ATTEMPTS,
+    ONLINE_WINDOW_S,
+    STALE_AFTER_S,
+    DevicePrincipal,
+    DeviceService,
+    connectivity,
+)
 from ..models import ErrorResponse
 from ..telemetry import format_utc
 from .access import client_host, device, owner, require_device_client
@@ -64,7 +73,7 @@ def _utc(value: Optional[datetime]) -> Optional[str]:
 
 
 def to_device_model(row: Device, now: datetime) -> DeviceModel:
-    link = connectivity(row, now)
+    link, reason = connectivity(row, now)
     status = {DeviceState.PENDING: "pending", DeviceState.REVOKED: "revoked"}.get(
         DeviceState(row.state), link)
     reported = None
@@ -73,8 +82,10 @@ def to_device_model(row: Device, now: datetime) -> DeviceModel:
     return DeviceModel(
         id=row.id, name=row.name, platform=row.platform, registration=row.state,  # type: ignore[arg-type]
         status=status,  # type: ignore[arg-type]
-        connectivity=ConnectivityModel(status=link, last_verified_contact_utc=_utc(row.last_seen_at),
-                                       window_s=ONLINE_WINDOW_S),
+        connectivity=ConnectivityModel(status=link, reason=reason,
+                                       last_verified_contact_utc=_utc(row.last_seen_at),
+                                       agent_stopped_at_utc=_utc(row.agent_stopped_at),
+                                       window_s=ONLINE_WINDOW_S, stale_after_s=STALE_AFTER_S),
         last_reported=reported, created_at_utc=format_utc(row.created_at),
         paired_at_utc=_utc(row.paired_at), revoked_at_utc=_utc(row.revoked_at),
         revoked_reason=row.revoked_reason)
@@ -160,9 +171,21 @@ def claim_pairing(body: PairingClaimRequest, request: Request, service: Service)
 
 @router.post("/self/heartbeat", response_model=DeviceModel,
              summary="Device agent: report in (authenticated contact + self-reported state)",
-             responses={401: {"model": ErrorResponse}, 403: {"model": ErrorResponse},
-                        422: {"model": ErrorResponse}})
+             responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse},
+                        403: {"model": ErrorResponse}, 409: {"model": ErrorResponse},
+                        422: {"model": ErrorResponse}, 429: {"model": ErrorResponse}})
 def heartbeat(body: HeartbeatRequest, principal: Annotated[DevicePrincipal, Depends(device("device:report"))],
               service: Service) -> DeviceModel:
-    row = service.heartbeat(principal, body.model_dump(exclude_none=True))
+    report = body.model_dump(mode="json", exclude_none=True, exclude={"seq", "sent_at_utc"})
+    row = service.heartbeat(principal, body.seq, body.sent_at_utc, body.hardware.os_family, report)
     return to_device_model(row, service.now())
+
+
+@router.post("/self/goodbye", response_model=DeviceModel,
+             summary="Device agent: say it is stopping, so it shows as offline at once",
+             responses={400: {"model": ErrorResponse}, 401: {"model": ErrorResponse},
+                        403: {"model": ErrorResponse}, 409: {"model": ErrorResponse},
+                        422: {"model": ErrorResponse}})
+def goodbye(body: GoodbyeRequest, principal: Annotated[DevicePrincipal, Depends(device("device:report"))],
+            service: Service) -> DeviceModel:
+    return to_device_model(service.goodbye(principal, body.seq, body.sent_at_utc), service.now())

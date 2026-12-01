@@ -9,9 +9,9 @@ claiming device, once).
 from __future__ import annotations
 
 import uuid
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from .db_models import DEVICE_PLATFORMS
 
@@ -102,11 +102,37 @@ class PairingClaimResponse(_Response):
 
 
 class ConnectivityModel(_Response):
-    status: Literal["online", "offline", "not_applicable"] = Field(
-        description="online: authenticated contact within window_s. offline: no recent contact; "
+    status: Literal["online", "stale", "offline", "not_applicable"] = Field(
+        description="online: authenticated contact within window_s. stale: the last contact is older "
+                    "than that but within stale_after_s (heartbeats missed; it may be reconnecting). "
+                    "offline: no contact for longer, never connected, or the agent said it stopped; "
                     "the device's power state is unknown. not_applicable: not paired.")
+    reason: Optional[Literal["agent_stopped", "no_recent_contact", "never_connected"]] = None
     last_verified_contact_utc: Optional[str]
+    agent_stopped_at_utc: Optional[str] = None
     window_s: int
+    stale_after_s: int
+
+
+# Capabilities an agent may report. Only what the agent can actually do or
+# measure today; anything else (GPU, power, desktop) is rejected, not shown.
+AGENT_CAPABILITIES = ("telemetry.cpu", "telemetry.memory", "telemetry.uptime", "heartbeat")
+Capability = Literal["telemetry.cpu", "telemetry.memory", "telemetry.uptime", "heartbeat"]
+_PRINTABLE = r"^[^\x00-\x1f\x7f]+$"
+
+
+class HardwareReport(_Request):
+    """Hardware and OS facts read by the agent on the device. A field the agent
+    could not read is omitted (null), never guessed. There is no GPU field:
+    GPUs are not detected yet, so none can be claimed."""
+
+    os_family: Platform
+    os_version: str = Field(min_length=1, max_length=64, pattern=_PRINTABLE)
+    architecture: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,32}$")
+    cpu_model: Optional[str] = Field(default=None, min_length=1, max_length=128, pattern=_PRINTABLE)
+    cpu_logical_count: Optional[int] = Field(default=None, ge=1, le=4096)
+    cpu_physical_count: Optional[int] = Field(default=None, ge=1, le=4096)
+    memory_total_bytes: Optional[int] = Field(default=None, ge=1, le=2 ** 50)
 
 
 class ReportedStateModel(_Response):
@@ -116,6 +142,11 @@ class ReportedStateModel(_Response):
     agent_version: Optional[str] = None
     uptime_s: Optional[float] = None
     monitoring: Optional[Literal["active", "paused"]] = None
+    interval_s: Optional[int] = None
+    cpu_utilization_percent: Optional[float] = None
+    memory_utilization_percent: Optional[float] = None
+    hardware: Optional[HardwareReport] = None
+    capabilities: Optional[list[str]] = None
 
 
 class DeviceModel(_Response):
@@ -123,7 +154,7 @@ class DeviceModel(_Response):
     name: str
     platform: Platform
     registration: Literal["pending", "paired", "revoked"]
-    status: Literal["pending", "online", "offline", "revoked"]
+    status: Literal["pending", "online", "stale", "offline", "revoked"]
     connectivity: ConnectivityModel
     last_reported: Optional[ReportedStateModel]
     created_at_utc: str
@@ -136,10 +167,33 @@ class DeviceListResponse(_Response):
     items: list[DeviceModel]
 
 
-class HeartbeatRequest(_Request):
+class _Sequenced(_Request):
+    # Strictly increasing per device: a replayed or reordered message is refused.
+    seq: int = Field(ge=1, le=2 ** 62)
+    # When the agent sent it; refused if more than MAX_CLOCK_SKEW_S from the server's clock.
+    sent_at_utc: Annotated[AwareDatetime, Field(strict=False)]
+
+
+class HeartbeatRequest(_Sequenced):
     agent_version: str = Field(pattern=r"^[0-9A-Za-z.+-]{1,32}$")
+    interval_s: int = Field(ge=15, le=300, description="the agent's heartbeat interval")
     uptime_s: Optional[float] = Field(default=None, ge=0, le=10 ** 9)
     monitoring: Optional[Literal["active", "paused"]] = None
+    cpu_utilization_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    memory_utilization_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    hardware: HardwareReport
+    capabilities: list[Capability] = Field(max_length=len(AGENT_CAPABILITIES))
+
+    @field_validator("capabilities")
+    @classmethod
+    def _unique(cls, value: list[str]) -> list[str]:
+        if len(set(value)) != len(value):
+            raise ValueError("capabilities must not repeat")
+        return value
+
+
+class GoodbyeRequest(_Sequenced):
+    """Sent by an agent that is stopping cleanly."""
 
 
 # ---------- actions ----------
