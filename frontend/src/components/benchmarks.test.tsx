@@ -6,12 +6,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderWithAuth } from "@/test/auth";
 import { mockFetch } from "@/test/fakes";
-import { benchmarkHistory, experiment, FIXTURE_EXPERIMENT_ID, liveReading, systemInfo } from "@/test/fixtures";
+import {
+  benchmarkComparison as comparison,
+  benchmarkHistory,
+  COMPARE_A as A,
+  COMPARE_B as B,
+  comparableHistory as compareHistory,
+  experiment,
+  FIXTURE_EXPERIMENT_ID,
+  liveReading,
+  systemInfo,
+} from "@/test/fixtures";
 
 const navigation = vi.hoisted(() => ({ params: { id: "" } }));
 vi.mock("next/navigation", () => ({ usePathname: () => "/", useParams: () => navigation.params }));
-
-import type { BenchmarkComparison, BenchmarkHistory, ComparedExperiment } from "@/lib/types";
 
 import { BenchmarkCompare, verdictSentence } from "./BenchmarkCompare";
 import { BenchmarkDetail } from "./BenchmarkDetail";
@@ -54,36 +62,6 @@ describe("Benchmarks", () => {
     expect(calls).toHaveLength(0);
   });
 });
-
-// TEST FIXTURES: two like-for-like experiments and one of a different size.
-const A = "00000000-0000-4000-8000-0000000000a1";
-const B = "00000000-0000-4000-8000-0000000000b2";
-const C = "00000000-0000-4000-8000-0000000000c3";
-
-function compareHistory(): BenchmarkHistory {
-  const base = benchmarkHistory().items[0]!;
-  return { ...benchmarkHistory(3), items: [
-    { ...base, experiment_id: A }, { ...base, experiment_id: B },
-    { ...base, experiment_id: C, input_size: 4 * 1024 * 1024 },
-  ] };
-}
-
-function compared(id: string, median: number): ComparedExperiment {
-  return { experiment_id: id, run_id: "00000000-0000-4000-8000-000000000002", workload: "row_sums_row_major",
-    input_size: 1024 * 1024, thread_count: 1, timestamp_utc: "2000-01-01T00:00:00Z", iterations_per_sample: 4,
-    statistics: { count: 12, min: median - 0.01, max: median + 0.02, mean: median, median, stddev: 0.01, p95: median + 0.015 },
-    coefficient_of_variation_percent: 2.5, samples_ms: [median], cpu_model: "TEST_FIXTURE CPU", build_type: "Release" };
-}
-
-function comparison(overrides: Partial<BenchmarkComparison> = {}): BenchmarkComparison {
-  return {
-    baseline: compared(A, 0.5), candidate: compared(B, 0.4), comparable: true, incompatibilities: [], differences: [],
-    result: { median_difference_ms: -0.1, median_change_percent: -20, mean_difference_ms: -0.1, mean_change_percent: -20,
-      speedup: 1.25, test: { method: "mann_whitney_exact", p_value: 0.0004, alpha: 0.05, probability_candidate_faster: 0.95 },
-      verdict: "faster" },
-    notes: ["TEST_FIXTURE note"], time_unit: "ms", ...overrides,
-  };
-}
 
 describe("Compare experiments", () => {
   it("offers only like-for-like candidates and shows the comparison", async () => {

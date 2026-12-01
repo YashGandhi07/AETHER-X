@@ -578,6 +578,12 @@ pre {
   font-size: var(--text-sm);
 }
 
+/* In a form, a select fills its column instead of growing to its longest option. */
+.form > .select {
+  width: 100%;
+  min-width: 0;
+}
+
 .field {
   display: flex;
   align-items: center;
@@ -838,6 +844,7 @@ tbody tr:hover {
 .form {
   display: grid;
   gap: var(--space-4);
+  min-width: 0;
 }
 
 .form label {

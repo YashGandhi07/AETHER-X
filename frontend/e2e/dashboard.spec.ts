@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { FIXTURE_EXPERIMENT_ID } from "../src/test/fixtures";
+import { COMPARE_A, COMPARE_B, FIXTURE_EXPERIMENT_ID } from "../src/test/fixtures";
 import { fakeBackend } from "./backend";
 
 test("dashboard shows streamed readings and a live chart", async ({ page }) => {
@@ -47,6 +47,19 @@ test("benchmark list opens an experiment", async ({ page }) => {
   await page.getByRole("link", { name: "Row sums, row-major" }).click();
   await expect(page).toHaveURL(`/benchmarks/${FIXTURE_EXPERIMENT_ID}`);
   await expect(page.getByRole("heading", { name: "Timing statistics" })).toBeVisible();
+});
+
+test("comparison page shows a result without sideways scrolling", async ({ page }) => {
+  await fakeBackend(page, { comparableExperiments: true });
+  await page.goto("/benchmarks");
+  await page.getByRole("link", { name: "Compare" }).click();
+  await expect(page).toHaveURL("/benchmarks/compare");
+  await page.getByLabel("Baseline").selectOption(COMPARE_A);
+  await page.getByLabel("Candidate").selectOption(COMPARE_B);
+  await expect(page.getByText("Candidate faster")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Timing per call" })).toBeVisible();
+  const contentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(contentWidth).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
 test("telemetry history marks saved data and unavailable values", async ({ page }) => {

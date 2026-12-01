@@ -90,24 +90,24 @@ export function BenchmarkCompare() {
           </EmptyState>
         )}
         {list.status === "success" && items.length >= 2 && (
-          <div className="form grid grid-2">
-            <label>
-              Baseline
-              <select className="select" value={baseline}
+          <div className="grid grid-2">
+            <div className="form">
+              <label htmlFor="compare-baseline">Baseline</label>
+              <select id="compare-baseline" className="select" value={baseline}
                 onChange={(event) => { setBaseline(event.target.value); setCandidate(""); }}>
                 <option value="">Choose an experiment</option>
                 {items.map((item) => <option key={item.experiment_id} value={item.experiment_id}>{optionLabel(item)}</option>)}
               </select>
-            </label>
-            <label>
-              Candidate
-              <select className="select" value={candidate} disabled={candidates.length === 0}
+            </div>
+            <div className="form">
+              <label htmlFor="compare-candidate">Candidate</label>
+              <select id="compare-candidate" className="select" value={candidate} disabled={candidates.length === 0}
                 onChange={(event) => setCandidate(event.target.value)}>
                 <option value="">{!chosen ? "Choose a baseline first"
                   : candidates.length ? "Choose an experiment" : "No other experiment with this workload and size"}</option>
                 {candidates.map((item) => <option key={item.experiment_id} value={item.experiment_id}>{optionLabel(item)}</option>)}
               </select>
-            </label>
+            </div>
           </div>
         )}
       </section>

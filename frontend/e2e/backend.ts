@@ -3,6 +3,8 @@
 import type { Page } from "@playwright/test";
 
 import {
+  benchmarkComparison,
+  comparableHistory,
   action,
   benchmarkHistory,
   pairing,
@@ -31,6 +33,8 @@ export interface FakeBackendOptions {
   /** Start signed in (otherwise sign in through the login form with any password but "wrong"). */
   signedIn?: boolean;
   ownerInitialized?: boolean;
+  /** Serve two like-for-like experiments, so a comparison can be made. */
+  comparableExperiments?: boolean;
 }
 
 export async function fakeBackend(page: Page, options: FakeBackendOptions = {}) {
@@ -112,7 +116,8 @@ export async function fakeBackend(page: Page, options: FakeBackendOptions = {}) 
     if (path === "/telemetry/history") {
       return json(telemetryHistory([savedReading(2, "2000-01-01T00:00:02Z"), savedReading(1, "2000-01-01T00:00:00Z", null)]));
     }
-    if (path === "/benchmarks") return json(benchmarkHistory());
+    if (path === "/benchmarks") return json(options.comparableExperiments ? comparableHistory() : benchmarkHistory());
+    if (path === "/benchmarks/compare") return json(benchmarkComparison());
     if (path.startsWith("/benchmarks/")) return json(experiment);
     if (path === "/system") return json(systemInfo);
     if (path === "/health") return json(health);
