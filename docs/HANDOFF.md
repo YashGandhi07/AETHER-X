@@ -5,9 +5,9 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- Branch: `feature/agent-security-tests`, 4 local commits on top of `main`
-  (`9a1c22f`, merge of PR #7). Not pushed; no PR yet.
-- Working tree clean after the handoff commit.
+- `main` at `a08274c` (merge of PR #8), synced with GitHub, working tree clean.
+- This handoff update is on the local branch `docs/handoff-after-pr8`
+  (not pushed yet).
 
 ## 2. Merged milestones (all into `main`)
 
@@ -19,12 +19,13 @@ milestones only. Last updated: 2026-12-01.
 | #5 | Section 4: web dashboard, browser write protection, full database CI | 2026-11-30 |
 | #6 | Section 5: owner sign-in, device pairing, authorized actions | 2026-11-30 |
 | #7 | Section 6: desktop agent foundation (pairing, heartbeats, capability reports) | 2026-12-01 |
+| #8 | Agent security tests and security mutation testing (merge `a08274c`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
-## 3. Current task — agent security tests (complete, awaiting review)
+## 3. Last completed task — agent security tests (merged in PR #8)
 
-Commits on this branch:
+Commits:
 - `e9626d1` fix(agent): the agent checks the issuing server (exact scheme,
   host, port) before the approval wait too, not only before heartbeats.
   Adds credential storage/destination tests.
@@ -32,13 +33,13 @@ Commits on this branch:
   numbers and goodbye misuse.
 - `8524d02` test(tools): optional security mutation testing
   (`backend/tools/mutation.py`, 32 mutants). Not part of CI.
-- docs: this handoff.
+- `d973e57` docs: this handoff.
 
 Coverage gap fixed: mutant `agent-paired-server` was only detected by a 180 s
 timeout (the test hung). The test server double now ends the agent's loop on
 any request, so the mutant is detected in 0.3 s.
 
-Remaining: user approval to push and open the PR, then CI.
+No unfinished work on this task.
 
 ## 4. Latest verified test results (2026-12-01, local)
 
@@ -57,10 +58,14 @@ Remaining: user approval to push and open the PR, then CI.
 - Development database row counts were identical before and after all runs.
 - Not run locally: `alembic upgrade/check` (no migration changes; CI runs it).
 
-## 5. Open pull requests and CI
+## 5. Pull requests and CI
 
-- No open pull requests. This branch has not been pushed, so it has no CI run.
-- The last 5 CI runs (PRs #5–#7 and their merges to `main`) all succeeded.
+- No open pull requests.
+- PR #8 CI (run 46705972322) passed. Frontend: lint, types, 69/69 unit,
+  build, Playwright 23 passed. macOS backend: migrations apply and match the
+  models, Python 674 passed (including `test_timeout_kills_the_process`),
+  C++ 4/4. The first macOS attempt was cancelled by GitHub (no runner
+  capacity); a re-run of only that job passed.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -85,5 +90,4 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-Waiting for approval to push `feature/agent-security-tests` and open its PR.
-Section 7 has not been started and needs separate approval.
+None approved. Section 7 has not been started and needs the user's approval.
