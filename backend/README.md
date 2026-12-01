@@ -195,6 +195,7 @@ cd backend
 .venv/bin/python -m aether_agent run       # heartbeats every 30 s until Ctrl-C
 .venv/bin/python -m aether_agent status    # local pairing state (no secrets)
 .venv/bin/python -m aether_agent forget    # delete the local credential (revoke it on the dashboard too)
+.venv/bin/python -m aether_agent probe     # print what it reads on this computer; contacts no server
 ```
 
 Options go before the command: `--server` (default `http://127.0.0.1:8000`;
@@ -204,9 +205,11 @@ default 30), `--state-dir`.
 | Part | What it does |
 |---|---|
 | `config` | validates settings; refuses non-loopback servers, out-of-range intervals |
-| `identity` | the device credential: one JSON file, mode `0600`, in a `0700` folder outside any Git repository (`~/Library/Application Support/AETHER X Agent` on macOS); refuses links, other owners, loose permissions |
+| `identity` | the device credential: one JSON file, mode `0600`, in a `0700` folder outside any Git repository (`~/Library/Application Support/AETHER X Agent` on macOS, `%LOCALAPPDATA%\AETHER X Agent` on Windows); refuses links, junctions, other owners, loose permissions. On Windows the credential is encrypted with DPAPI for the current user |
 | `transport` | standard-library HTTP: timeouts, 64 KiB response cap, no redirects, environment proxies ignored |
-| `collector` | OS, architecture, CPU model and counts, total memory (read once) and CPU/memory load and uptime (each heartbeat, 0.5 s CPU window). No hardware identifiers, no GPU detection |
+| `collector` | OS, architecture, CPU model and counts, total memory and, each heartbeat, CPU/memory load and uptime (0.5 s CPU window). No hardware identifiers |
+| `gpu` | NVIDIA only: name, total and free VRAM, utilization, temperature and power draw from a read-only `nvidia-smi --query-gpu`, run from the driver's install folder (never from `PATH`) with a 5 s timeout. Readings the driver does not give are left out |
+| `windows` | Win32 calls through `ctypes`: DPAPI, and a console handler that sends the goodbye when the window is closed or Windows logs off or shuts down |
 | `lifecycle` | pairing (refused if already paired), approval wait, heartbeat loop, backoff (2 s doubling to 5 min, jitter, `Retry-After`), single-instance lock, goodbye on stop |
 
 Protocol (server side, `routes/devices.py`): every heartbeat carries a
@@ -218,8 +221,34 @@ Status: **online** (contact within 90 s), **stale** (90 s-10 min),
 **offline** (longer, never connected, or the agent said it stopped),
 **revoked**. Offline never claims the computer is off.
 
-Tested on macOS (Apple Silicon). The Windows and Linux code paths use those
-platforms' standard sources but have not been run.
+Run on macOS (Apple Silicon). The Windows code is unit-tested on GitHub's
+Windows runners (DPAPI, the lock, the registry CPU name) but has not yet been
+run on a real Windows PC, and GPU readings have only been tested against
+recorded `nvidia-smi` output. Linux paths have not been run.
+
+### Trying the agent on a Windows PC
+
+The agent only talks to a server on the same computer, so a Windows PC can
+pair only with an AETHER X server running on that PC; it cannot reach the
+Mac yet. Checking what the agent reads needs no server at all:
+
+```powershell
+# Python 3.14 from python.org, then, in the repository:
+cd backend
+py -3.14 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements-dev.txt
+.venv\Scripts\python -m aether_agent probe              # CPU, memory, NVIDIA GPU readings as JSON
+.venv\Scripts\python -m pytest tests\test_agent_windows.py
+```
+
+`probe` should show the CPU's marketing name, `"os_family": "windows"` and,
+with an NVIDIA driver installed, one entry per GPU. Compare it with Task
+Manager and `nvidia-smi`; a value missing from both is expected to be missing.
+
+For the full pairing flow, also set up PostgreSQL, the API and the dashboard
+on that PC as described above, then use `pair` and `run` as on macOS. Stop it
+with Ctrl+C, Ctrl+Break or by closing the window; nothing is installed or
+started at login.
 
 ## PostgreSQL connection (`aether_api/database.py`)
 
