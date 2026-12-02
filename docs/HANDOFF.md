@@ -5,8 +5,9 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `865595f` (merge of PR #15), synced with GitHub. No open PRs.
-- `feature/lan-readiness` (Section 7C): local, not pushed.
+- `main` at `865595f` (merge of PR #15), synced with GitHub.
+- `feature/lan-readiness` (Section 7C): pushed, open as PR #16, not merged.
+  Merging needs the owner's separate approval.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -48,7 +49,7 @@ understates the uncertainty (samples within a run are not independent).
 Real data: identical-settings runs 0.4139 → 0.4028 ms (−2.68 %),
 p = 0.010, reported as run-to-run variation.
 
-## 5. Sections 7B (merged, PR #13) and 7C (local branch)
+## 5. Sections 7B (merged, PR #13) and 7C (PR #16, open)
 
 7B: agent HTTPS with one pinned CA (host name, expiry, TLS 1.2+), the CA
 bound to the credential; the API refuses proxy forwarding headers. A Linux
@@ -72,15 +73,38 @@ fixed without weakening assertions.
   certificate problems, PKI refusals, rotation end to end on loopback.
 - Mutation testing caught the route check going untested; test added.
 
-Local results: Python 850 passed, 4 skipped (Win32 only), 0 failed;
-mutation 41/41; C++ 4/4; dev database unchanged; frontend code unchanged.
-No CI run yet for 7C.
+Results for the first five 7C commits: locally Python 851 passed,
+4 skipped (Win32 only); an earlier count of 850 was off by one. Mutation
+41/41 (the 4 new 7C mutants re-run, all killed); C++ 4/4. CI on PR #16
+(run 46787561855, commit `1119607`): all four jobs passed. macOS 851
+passed, 4 skipped; Linux 850 passed, 5 skipped (the 4 Win32 tests and the
+macOS-only IOPlatformUUID test); Windows agent 29 passed; frontend 74 unit
+and 25 browser tests. Migrations 0001-0005 applied to an empty database,
+and `alembic check` was clean on both.
+
+Final review fixes (on PR #16):
+- PKI path bug: the tool checked and created `~`-expanded, resolved
+  folders, but wrote keys to the path as given. A quoted `~/pki` crashed,
+  and a literal `./~` folder inside a repository would have received the
+  keys, bypassing the Git check. All writes now go to the checked folder.
+  Each file goes to a new exclusive temporary file (`O_NOFOLLOW`) and is
+  then renamed into place, so a symlinked key file is never written
+  through. Both server files are checked before either is written, and
+  permission errors give a message instead of a traceback. Seven
+  regression tests cover these; five fail on the old code. No stray
+  folders or keys were found on this Mac.
+- Test data: this Mac's LAN address in five test files replaced with
+  RFC 5737 `192.0.2.19`. Assertions unchanged. The old address remains in
+  the history of `main`; history is not rewritten.
 
 ## 6. Known security and hardware-safety limitations
 
 From `backend/SECURITY.md` ("Remaining threats and limitations"):
-- Loopback only, plain HTTP. Not for remote use until TLS, secure cookies,
-  real per-client rate-limit keys and a review of the local CLI exemption are in place.
+- Loopback only. HTTPS, HSTS and Secure cookies work on a loopback TLS
+  listener, but LAN listening is off. Before enabling it, review
+  per-client rate-limit keys (NAT) and the local CLI exemption.
+- The PKI tool stores the CA key unencrypted (0600, 0700 folder). It should
+  stay offline. Revocation means a new CA and pairing every device again.
 - A script on an allowed dashboard origin (`127.0.0.1:3000`) can read, though
   not change, what the dashboard reads. Sessions work only from `127.0.0.1:3000`.
 - The global sign-in limit (50 failures / 15 min) can lock out the owner.
@@ -104,8 +128,8 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved beyond reviewing 7C. Outstanding, none done yet:
-1. RTX 4060 Ti `probe` on the real PC, compared with `nvidia-smi`.
+Owner merge review of PR #16; no new section approved. Outstanding, none done yet:
+1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
 4. Native iPhone application.
@@ -116,4 +140,3 @@ None approved beyond reviewing 7C. Outstanding, none done yet:
 9. ML-guided optimization and reproducible reports.
 10. Final cross-platform testing and security review.
 
-Optional: an Ubuntu CI job for Python/database tests (needs a trial run).
