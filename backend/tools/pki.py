@@ -1,4 +1,4 @@
-"""A private certificate authority for one owner's AETHER X server.
+"""A private certificate authority for one owner's NORTHFLINT server.
 
     python -m tools.pki create-ca ~/aether-pki
     python -m tools.pki issue-server ~/aether-pki --ip 192.168.1.20 [--dns mac.local] [--days 90]
@@ -132,6 +132,8 @@ def fingerprint(cert: x509.Certificate) -> str:
 
 
 def create_ca(folder: Path, passphrase: bytes, name: str = "AETHER X private CA") -> Path:
+    # The default subject predates the NORTHFLINT rename; it is kept so new CAs
+    # match the ones owners already trust. Pass ``name`` to choose another.
     _check_new_passphrase(passphrase)
     folder = _prepare_folder(folder)
     if any(os.path.lexists(folder / name) for name in ("ca.key", "ca.crt")):

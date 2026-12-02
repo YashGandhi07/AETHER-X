@@ -68,7 +68,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     });
   } catch (error) {
     if (signal?.aborted) throw error; // the caller cancelled; not a backend problem
-    throw new ApiError(0, "backend_unreachable", "The AETHER X backend is not reachable.");
+    throw new ApiError(0, "backend_unreachable", "The NORTHFLINT backend is not reachable.");
   }
   if (!response.ok) {
     let body: ApiErrorBody | undefined;

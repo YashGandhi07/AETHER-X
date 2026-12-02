@@ -7,8 +7,8 @@ import { AuthProvider } from "@/lib/auth";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "AETHER X", template: "%s · AETHER X" },
-  description: "Local dashboard for AETHER X hardware telemetry, benchmarks and devices.",
+  title: { default: "NORTHFLINT", template: "%s · NORTHFLINT" },
+  description: "NORTHFLINT, a cross-platform computing and GPU performance platform: local dashboard for hardware telemetry, benchmarks and devices.",
   robots: { index: false, follow: false },
 };
 

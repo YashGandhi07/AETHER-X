@@ -2,7 +2,7 @@
 step with the code, and a run never touches the real files.
 
 The run tests use a tiny SYNTHETIC project in pytest's temporary folder, not
-this repository; nothing here mutates AETHER X code.
+this repository; nothing here mutates NORTHFLINT code.
 """
 
 from __future__ import annotations

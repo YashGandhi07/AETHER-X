@@ -16,7 +16,7 @@ export function safeNext(raw: string | null): string {
 
 function describe(error: unknown): string {
   if (!(error instanceof ApiError)) return "Sign-in failed unexpectedly.";
-  if (error.unreachable) return "The AETHER X backend is not reachable.";
+  if (error.unreachable) return "The NORTHFLINT backend is not reachable.";
   if (error.code === "invalid_credentials") return "The username or password is incorrect.";
   if (error.code === "rate_limited") return "Too many failed attempts. Wait a few minutes, then try again.";
   return error.message;
@@ -48,7 +48,7 @@ export function LoginView() {
 
   return (
     <>
-      <PageHeader title="Sign in" description="Owner sign-in for this AETHER X installation." />
+      <PageHeader title="Sign in" description="Owner sign-in for this NORTHFLINT installation." />
       <section className="card narrow" aria-labelledby="sign-in-title">
         <h2 id="sign-in-title" className="visually-hidden">Owner sign-in</h2>
         {state.status === "loading" && <LoadingState label="Checking sign-in state" />}

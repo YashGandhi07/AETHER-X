@@ -105,7 +105,7 @@ int main() {
         const unsigned reported = std::thread::hardware_concurrency();
         const std::size_t hardware = reported > 0 ? reported : 1;
         std::cout << std::format(
-            "AETHER X parallel vector_add benchmark (build: {}, hardware threads: {}, samples: {}, "
+            "NORTHFLINT parallel vector_add benchmark (build: {}, hardware threads: {}, samples: {}, "
             "warm-up: >= {} runs and >= {} ms, min sample: {} ms)\n",
             AETHER_BUILD_TYPE, hardware, kConfig.measured_runs, kConfig.warmup_runs,
             kConfig.min_warmup_ms, kConfig.min_sample_ms);

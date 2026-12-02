@@ -1,4 +1,4 @@
-// Response shapes of the AETHER X FastAPI backend (backend/aether_api/models.py).
+// Response shapes of the NORTHFLINT FastAPI backend (backend/aether_api/models.py).
 // Only fields the API actually returns are declared here.
 
 export interface Metric<U extends string> {

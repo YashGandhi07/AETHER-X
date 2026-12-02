@@ -38,6 +38,7 @@ import re
 from dataclasses import dataclass
 from typing import Mapping, Optional
 
+# Kept from before the NORTHFLINT rename so existing token files keep working.
 DEFAULT_LOCAL_TOKEN_FILE = "~/.aether-x/local-api-token"
 DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 MIN_TELEMETRY_INTERVAL_S = 1.0

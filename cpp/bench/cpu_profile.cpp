@@ -1,4 +1,4 @@
-// Profiles the AETHER X CPU kernels and exports every sample plus summary
+// Profiles the NORTHFLINT CPU kernels and exports every sample plus summary
 // statistics to JSON. Usage: aether_cpu_profile <output.json>
 //
 // The workloads themselves live in aether/workloads (shared with
@@ -51,7 +51,7 @@ int main(int argc, char** argv) {
         // Thread counts come from the detected logical CPUs (null -> 1 thread).
         const std::size_t hardware = system.logical_cpus.value_or(1);
         std::cout << std::format(
-            "AETHER X CPU profile: {} ({} logical CPUs), {} {} {}, {} {} {}, {} samples per workload\n",
+            "NORTHFLINT CPU profile: {} ({} logical CPUs), {} {} {}, {} {} {}, {} samples per workload\n",
             system.cpu_model.value_or("unknown CPU"), hardware, system.os_family,
             system.os_version.value_or("?"), system.architecture, build.compiler_id,
             build.compiler_version, build.build_type, kConfig.measured_runs);

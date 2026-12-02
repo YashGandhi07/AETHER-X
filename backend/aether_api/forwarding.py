@@ -1,6 +1,6 @@
 """Refuses requests that carry proxy forwarding headers.
 
-AETHER X is served directly, never behind a proxy, and its local-only checks
+NORTHFLINT is served directly, never behind a proxy, and its local-only checks
 trust the address of the connecting socket. Uvicorn by default rewrites that
 address from X-Forwarded-For when the connection comes from 127.0.0.1, so
 behind any local reverse proxy a remote client could claim to be loopback.

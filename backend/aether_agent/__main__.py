@@ -1,4 +1,4 @@
-"""Command line for the AETHER X agent. Nothing runs until you start it:
+"""Command line for the NORTHFLINT agent. Nothing runs until you start it:
 
     python -m aether_agent pair      pair this computer (needs the owner's pairing code and approval)
     python -m aether_agent run       send heartbeats in the foreground until Ctrl-C
@@ -121,7 +121,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if reply.status == 200:
                 logging.info("heartbeat accepted (status: %s)", reply.body.get("status"))
 
-        print(f"AETHER X agent {describe(store.load()) if store.exists() else ''}; Ctrl-C to stop.")
+        print(f"NORTHFLINT agent {describe(store.load()) if store.exists() else ''}; Ctrl-C to stop.")
         try:
             outcome = agent.run(stop, on_beat=on_beat)
         finally:

@@ -1,4 +1,4 @@
-// TEST FIXTURES for browser tests: a fake AETHER X backend served through
+// TEST FIXTURES for browser tests: a fake NORTHFLINT backend served through
 // Playwright request interception. Values are synthetic, not measurements.
 import type { Page } from "@playwright/test";
 

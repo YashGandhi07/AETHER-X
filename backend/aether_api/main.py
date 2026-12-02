@@ -118,7 +118,7 @@ def create_app(settings: Optional[Settings] = None,
         telemetry.close()    # interrupt recordings and retries in progress
         database.dispose()   # close pooled connections
 
-    app = FastAPI(title="AETHER X API", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="NORTHFLINT API", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.system_info_provider = (
         system_info_provider or SystemInfoProvider.from_engine(settings.engine_timeout_s))

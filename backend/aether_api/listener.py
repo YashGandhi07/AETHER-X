@@ -79,7 +79,7 @@ def require_startable(listener: Listener) -> None:
 
 
 def uvicorn_options(listener: Listener) -> dict[str, Any]:
-    """Uvicorn settings that match AETHER X's assumptions: the socket address
+    """Uvicorn settings that match NORTHFLINT's assumptions: the socket address
     is the client (no proxy headers) and the server does not name itself."""
     options: dict[str, Any] = {"host": listener.host, "port": listener.port, "proxy_headers": False,
                                "forwarded_allow_ips": "", "server_header": False}
