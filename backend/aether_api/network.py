@@ -43,6 +43,22 @@ def is_loopback(host: str | None) -> bool:
     return address.is_loopback
 
 
+def rate_limit_key(host: str | None) -> str:
+    """Who a guess counts against. An IPv6 host normally holds a whole /64
+    and can switch addresses within it freely, so the /64 is one client;
+    an IPv4 address (or IPv4-mapped IPv6) is one client. Always the socket
+    address: forwarding headers are refused, never trusted."""
+    try:
+        address = ipaddress.ip_address(host or "")
+    except ValueError:
+        return host or "unknown"
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.IPv6Network((address, 64), strict=False))
+    return str(address)
+
+
 def remote_request_allowed(method: str, path: str, scheme: str, remote_agents: bool) -> bool:
     return remote_agents and scheme == "https" and (method, path) in REMOTE_AGENT_ENDPOINTS
 

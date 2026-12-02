@@ -526,5 +526,15 @@
     "tests": [
       "tests/api/test_local_token.py"
     ]
+  },
+  {
+    "id": "rate-limit-ipv6-64",
+    "breaks": "an IPv6 /64 counts as one client for rate limits",
+    "file": "aether_api/network.py",
+    "find": "return str(ipaddress.IPv6Network((address, 64), strict=False))",
+    "replace": "return str(address)",
+    "tests": [
+      "tests/api/test_rate_limit_identity.py"
+    ]
   }
 ]

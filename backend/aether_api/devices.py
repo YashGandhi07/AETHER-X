@@ -54,6 +54,7 @@ from .db_models import (
     PairingState,
 )
 from .errors import ConflictError, NotFoundError, ServiceError
+from .network import rate_limit_key
 from .rate_limit import Limiter, PersistentLimiter, Rule
 
 logger = logging.getLogger("aether.api.devices")
@@ -233,7 +234,7 @@ class DeviceService:
 
     def claim(self, code: str, client: str) -> Claim:
         reservation = self.limiter.reserve("pairing_claim", [
-            Rule(f"client:{client}", CLAIM_FAILURES_PER_CLIENT, CLAIM_WINDOW_S),
+            Rule(f"client:{rate_limit_key(client)}", CLAIM_FAILURES_PER_CLIENT, CLAIM_WINDOW_S),
             Rule("global", CLAIM_FAILURES_GLOBAL, CLAIM_WINDOW_S)])
         now = self.sweep()
         normalized = security.normalize_pairing_code(code)
