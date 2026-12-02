@@ -536,5 +536,35 @@
     "tests": [
       "tests/api/test_rate_limit_identity.py"
     ]
+  },
+  {
+    "id": "pki-ca-key-encrypted",
+    "breaks": "the CA key is encrypted with the owner's passphrase",
+    "file": "tools/pki.py",
+    "find": "_write(folder / \"ca.key\", _key_pem(key, passphrase), 0o600)",
+    "replace": "_write(folder / \"ca.key\", _key_pem(key), 0o600)",
+    "tests": [
+      "tests/api/test_pki_keys.py"
+    ]
+  },
+  {
+    "id": "pki-ca-cert-matches-key",
+    "breaks": "a swapped CA certificate is refused",
+    "file": "tools/pki.py",
+    "find": "if ca_cert.public_key() != ca_key.public_key():",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_pki_keys.py"
+    ]
+  },
+  {
+    "id": "pki-passphrase-length",
+    "breaks": "short CA passphrases are refused",
+    "file": "tools/pki.py",
+    "find": "if len(passphrase.strip()) < MIN_PASSPHRASE_LENGTH:",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_pki_keys.py"
+    ]
   }
 ]

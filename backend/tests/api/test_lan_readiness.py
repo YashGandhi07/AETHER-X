@@ -8,6 +8,8 @@ import datetime as dt
 import http.client
 import os
 import re
+import socket
+import ssl
 import stat
 import threading
 import time
@@ -34,13 +36,14 @@ from tools import pki
 from ..tls_fixtures import FixtureCA
 from .account_support import PASSWORD, make_env
 
+PASSPHRASE = b"TEST_FIXTURE CA passphrase"
 LAN_IP = "192.168.77.20"          # a private address used only as certificate data; never bound
 
 
 @pytest.fixture
 def ca_folder(tmp_path: Path) -> Path:
     folder = tmp_path / "pki"
-    pki.create_ca(folder, "TEST_FIXTURE private CA")
+    pki.create_ca(folder, PASSPHRASE, "TEST_FIXTURE private CA")
     return folder
 
 
@@ -70,7 +73,7 @@ def test_unsafe_listeners_are_refused(host: str, reason: str) -> None:
 
 
 def test_a_valid_lan_listener_checks_out_but_cannot_start(ca_folder: Path) -> None:
-    pki.issue_server(ca_folder, [LAN_IP])
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     listener = check_listener(LAN_IP, 8443, ca_folder / "server.crt", ca_folder / "server.key")
     assert listener.tls and not listener.loopback
     with pytest.raises(ListenerError, match="prepared but not enabled"):
@@ -78,7 +81,7 @@ def test_a_valid_lan_listener_checks_out_but_cannot_start(ca_folder: Path) -> No
 
 
 def test_certificate_problems_are_refused(ca_folder: Path, tmp_path: Path) -> None:
-    pki.issue_server(ca_folder, [LAN_IP])
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     cert, key = ca_folder / "server.crt", ca_folder / "server.key"
     now = dt.datetime.now(dt.timezone.utc)
     with pytest.raises(ListenerError, match="expires in"):
@@ -103,7 +106,7 @@ def test_certificate_problems_are_refused(ca_folder: Path, tmp_path: Path) -> No
 
 def test_serve_check_reports_and_never_starts_a_lan_listener(ca_folder: Path, monkeypatch: pytest.MonkeyPatch,
                                                              capsys: pytest.CaptureFixture[str]) -> None:
-    pki.issue_server(ca_folder, [LAN_IP])
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     monkeypatch.setattr(uvicorn, "run", lambda *a, **k: pytest.fail("must not listen"))
     tls = ["--tls-cert", str(ca_folder / "server.crt"), "--tls-key", str(ca_folder / "server.key")]
     assert serve_main(["--host", LAN_IP, "--port", "8443", "--check", *tls]) == 2
@@ -122,10 +125,10 @@ def test_pki_writes_private_keys_owner_only_and_never_overwrites(ca_folder: Path
         assert stat.S_IMODE(ca_folder.stat().st_mode) == 0o700
         assert stat.S_IMODE((ca_folder / "ca.key").stat().st_mode) == 0o600
     with pytest.raises(pki.PkiError, match="already holds a CA"):
-        pki.create_ca(ca_folder)
-    pki.issue_server(ca_folder, [LAN_IP])
+        pki.create_ca(ca_folder, PASSPHRASE)
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     with pytest.raises(pki.PkiError, match="already exists"):
-        pki.issue_server(ca_folder, [LAN_IP])
+        pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     if os.name == "posix":
         assert stat.S_IMODE((ca_folder / "server.key").stat().st_mode) == 0o600
 
@@ -134,13 +137,13 @@ def test_pki_writes_private_keys_owner_only_and_never_overwrites(ca_folder: Path
     (["0.0.0.0"], 90, "cannot name"), ([], 90, "at least one"), ([LAN_IP], 398, "1-397"), (["not-ip"], 90, "does not appear to be an IP")])
 def test_pki_refuses_bad_server_requests(ca_folder: Path, ips: list[str], days: int, reason: str) -> None:
     with pytest.raises(pki.PkiError, match=reason):
-        pki.issue_server(ca_folder, ips, days=days)
+        pki.issue_server(ca_folder, ips, PASSPHRASE, days=days)
 
 
 def test_pki_refuses_a_folder_inside_a_git_repository(tmp_path: Path) -> None:
     (tmp_path / "repo" / ".git").mkdir(parents=True)
     with pytest.raises(pki.PkiError, match="Git repository"):
-        pki.create_ca(tmp_path / "repo" / "pki")
+        pki.create_ca(tmp_path / "repo" / "pki", PASSPHRASE)
 
 
 def test_pki_writes_where_it_checked_when_given_a_tilde_path(tmp_path: Path,
@@ -152,8 +155,8 @@ def test_pki_writes_where_it_checked_when_given_a_tilde_path(tmp_path: Path,
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("USERPROFILE", str(home))
     monkeypatch.chdir(tmp_path)
-    assert pki.create_ca(Path("~/pki")) == (home / "pki" / "ca.crt").resolve()
-    pki.issue_server(Path("~/pki"), [LAN_IP])
+    assert pki.create_ca(Path("~/pki"), PASSPHRASE) == (home / "pki" / "ca.crt").resolve()
+    pki.issue_server(Path("~/pki"), [LAN_IP], PASSPHRASE)
     assert (home / "pki" / "server.key").exists()
     assert not (tmp_path / "~").exists()
 
@@ -168,28 +171,29 @@ def test_pki_refuses_a_repository_reached_through_a_symlink_or_dot_dot(tmp_path:
     (tmp_path / "link").symlink_to(tmp_path / "repo")
     for folder in (tmp_path / "link" / "pki", tmp_path / "outside" / ".." / "repo" / "pki"):
         with pytest.raises(pki.PkiError, match="Git repository"):
-            pki.create_ca(folder)
+            pki.create_ca(folder, PASSPHRASE)
     assert not (tmp_path / "repo" / "pki").exists()
 
 
 def test_pki_relative_folder_resolves_against_the_working_directory(tmp_path: Path,
                                                                     monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
-    assert pki.create_ca(Path("keys") / ".." / "pki") == (tmp_path / "pki" / "ca.crt").resolve()
+    assert pki.create_ca(Path("keys") / ".." / "pki", PASSPHRASE) == (tmp_path / "pki" / "ca.crt").resolve()
     assert (tmp_path / "pki" / "ca.key").exists() and not (tmp_path / "keys").exists()
 
 
-def test_pki_refuses_a_file_or_an_unwritable_folder(tmp_path: Path) -> None:
+def test_pki_refuses_a_file_or_an_unwritable_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "plain").write_text("not a folder")
     with pytest.raises(pki.PkiError, match="not a folder"):
-        pki.create_ca(tmp_path / "plain")
+        pki.create_ca(tmp_path / "plain", PASSPHRASE)
     if os.name != "posix" or os.geteuid() == 0:
         return                                              # root ignores folder permissions
     locked = tmp_path / "locked"
     locked.mkdir(mode=0o500)
     try:
         with pytest.raises(pki.PkiError, match="Cannot use"):
-            pki.create_ca(locked / "pki")
+            pki.create_ca(locked / "pki", PASSPHRASE)
+        monkeypatch.setenv(pki.PASSPHRASE_ENV, PASSPHRASE.decode())
         assert pki.main(["create-ca", str(locked / "pki")]) == 2      # an error message, not a traceback
     finally:
         locked.chmod(0o700)
@@ -200,23 +204,23 @@ def test_pki_never_writes_through_a_symlinked_key_file(ca_folder: Path, tmp_path
     target = tmp_path / "elsewhere.key"
     (ca_folder / "server.key").symlink_to(target)           # dangling: exists() alone would miss it
     with pytest.raises(pki.PkiError, match="already exists"):
-        pki.issue_server(ca_folder, [LAN_IP])
+        pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     assert not target.exists() and not (ca_folder / "server.crt").exists()
-    pki.issue_server(ca_folder, [LAN_IP], replace=True)     # rotation replaces the link itself
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE, replace=True)     # rotation replaces the link itself
     assert not target.exists() and not (ca_folder / "server.key").is_symlink()
 
 
 def test_pki_checks_both_server_files_before_writing_either(ca_folder: Path) -> None:
     (ca_folder / "server.crt").write_text("an earlier certificate")
     with pytest.raises(pki.PkiError, match="already exists"):
-        pki.issue_server(ca_folder, [LAN_IP])
+        pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
     assert not (ca_folder / "server.key").exists()
     assert (ca_folder / "server.crt").read_text() == "an earlier certificate"
 
 
 def test_pki_file_modes_and_no_temporary_files_left(ca_folder: Path) -> None:
-    pki.issue_server(ca_folder, [LAN_IP])
-    pki.issue_server(ca_folder, [LAN_IP], replace=True)
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE)
+    pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE, replace=True)
     assert sorted(p.name for p in ca_folder.iterdir()) == ["ca.crt", "ca.key", "server.crt", "server.key"]
     if os.name == "posix":
         for key in ("ca.key", "server.key"):
@@ -227,8 +231,8 @@ def test_pki_file_modes_and_no_temporary_files_left(ca_folder: Path) -> None:
 
 def test_rotation_keeps_the_ca_that_agents_pinned(ca_folder: Path) -> None:
     pinned = ca_fingerprint(ca_folder / "ca.crt")
-    first = pki.issue_server(ca_folder, [LAN_IP]).read_bytes()
-    second = pki.issue_server(ca_folder, [LAN_IP], replace=True).read_bytes()
+    first = pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE).read_bytes()
+    second = pki.issue_server(ca_folder, [LAN_IP], PASSPHRASE, replace=True).read_bytes()
     assert first != second and ca_fingerprint(ca_folder / "ca.crt") == pinned
     assert pinned in pki.describe(ca_folder / "ca.crt")
 
@@ -259,7 +263,7 @@ def test_pki_certificates_serve_https_with_hsts_and_survive_rotation(ca_folder: 
     app = create_app(Settings())
     context = client_context(ca_folder / "ca.crt")
     for replace in (False, True):                      # issue, then rotate
-        pki.issue_server(ca_folder, ["127.0.0.1"], replace=replace)
+        pki.issue_server(ca_folder, ["127.0.0.1"], PASSPHRASE, replace=replace)
         with _serve(app, ca_folder / "server.crt", ca_folder / "server.key") as port:
             connection = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=5)
             connection.request("GET", "/api/v1/health")
@@ -290,3 +294,26 @@ def test_session_cookie_is_secure_over_https(clean_test_db: Database) -> None:
     assert not re.search(r";\s*secure", plain.headers["set-cookie"], re.IGNORECASE)
     assert "max-age=31536000" in secure.headers["strict-transport-security"]
 
+
+
+def test_interrupted_connections_do_not_stop_the_https_server(ca_folder: Path) -> None:
+    pki.issue_server(ca_folder, ["127.0.0.1"], PASSPHRASE)
+    context = client_context(ca_folder / "ca.crt")
+    with _serve(create_app(Settings()), ca_folder / "server.crt", ca_folder / "server.key") as port:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+            raw.sendall(b"\x16\x03\x01\x00\xff\x01")            # a ClientHello cut off mid-way
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+            raw.sendall(b"GET / HTTP/1.1\r\n\r\n")             # plain HTTP to the TLS port
+        for partial in (b"", b"GET /api/v1/health HTTP/1.1\r\nHost: 127.0.0.1\r\n"):
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as raw, \
+                    context.wrap_socket(raw, server_hostname="127.0.0.1") as tls:
+                tls.sendall(partial)                           # then hang up before the request ends
+        with pytest.raises(ssl.SSLError):                       # a client that trusts another CA
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as raw:
+                ssl.create_default_context().wrap_socket(raw, server_hostname="127.0.0.1")
+        for _ in range(3):                                      # still serving, after every failure
+            connection = http.client.HTTPSConnection("127.0.0.1", port, context=context, timeout=5)
+            connection.request("GET", "/api/v1/health")
+            assert connection.getresponse().status == 200
+            connection.close()
+    # _serve asserts that the server thread then stops within its timeout.
