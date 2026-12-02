@@ -103,8 +103,9 @@ From `backend/SECURITY.md` ("Remaining threats and limitations"):
 - Loopback only. HTTPS, HSTS and Secure cookies work on a loopback TLS
   listener, but LAN listening is off. Before enabling it, review
   per-client rate-limit keys (NAT) and the local CLI exemption.
-- The PKI tool stores the CA key unencrypted (0600, 0700 folder). It should
-  stay offline. Revocation means a new CA and pairing every device again.
+- The PKI tool stores the CA and server keys unencrypted (0600, 0700
+  folder): not production-grade. Keep the CA folder offline. Revocation
+  means a new CA and pairing every device again.
 - A script on an allowed dashboard origin (`127.0.0.1:3000`) can read, though
   not change, what the dashboard reads. Sessions work only from `127.0.0.1:3000`.
 - The global sign-in limit (50 failures / 15 min) can lock out the owner.

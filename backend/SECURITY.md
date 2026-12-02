@@ -265,6 +265,13 @@ with 400, so a limited client cannot reset its identity (tested).
   app refuses non-loopback clients even if bound elsewhere. TLS works on
   loopback (7B) and a LAN listener can be validated (7C), but the steps
   under "Still required before any LAN exposure" are not done.
+* **The PKI tool is not production-grade.** `tools/pki.py` stores the CA
+  key and server key unencrypted, protected only by file permissions (0600
+  in a 0700 folder). Anyone who can read them as you can issue certificates
+  that every paired agent trusts. Keep the CA folder offline or on removable
+  storage, never on a synced or shared drive. There is no passphrase,
+  hardware-backed key, CRL or OCSP; the only revocation is a new CA and
+  pairing every device again.
 * **Reads from the dashboard origin.** A script served on an allowed origin
   while you are signed in can still READ what the dashboard reads (device
   and action lists), though it can no longer change anything. Do not run
