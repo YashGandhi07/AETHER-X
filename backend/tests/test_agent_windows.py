@@ -29,6 +29,7 @@ from aether_agent.transport import Response
 
 CREDENTIAL = "aetherdev_" + "W" * 43            # synthetic
 windows_only = pytest.mark.skipif(os.name != "nt", reason="needs the real Win32 API")
+posix_only = pytest.mark.skipif(os.name != "posix", reason="runs a POSIX shell script")
 
 
 def _identity() -> Identity:
@@ -184,6 +185,25 @@ def test_nvidia_smi_gets_only_the_fixed_read_only_query() -> None:
 ])
 def test_a_failing_driver_query_reports_no_gpus(result: Any) -> None:
     assert read_nvidia_gpus(Path("/usr/bin/nvidia-smi"), run=FakeRun(result)) == []
+
+
+def test_driver_output_is_decoded_as_utf8_and_never_raises() -> None:
+    # Section 8A: not the console code page, and an undecodable byte is replaced, not raised.
+    run = FakeRun(subprocess.CompletedProcess([], 0, "", ""))
+    read_nvidia_gpus(Path("/usr/bin/nvidia-smi"), run=run)
+    (_, kwargs), = run.calls
+    assert kwargs["encoding"] == "utf-8" and kwargs["errors"] == "replace"
+
+
+@posix_only
+def test_undecodable_bytes_from_a_real_process_do_not_stop_the_reading(tmp_path: Path) -> None:
+    # Regression (Section 8A): one invalid byte raised UnicodeDecodeError, which escaped the
+    # heartbeat loop and stopped the agent. TEST DOUBLE: a real process standing in for nvidia-smi.
+    fake = tmp_path / "nvidia-smi"
+    fake.write_bytes(b'#!/bin/sh\nprintf "TEST_FIXTURE GPU \\377, 8192, 6144, 12, 45, 30\\n"\n')
+    fake.chmod(0o755)
+    (reading,) = read_nvidia_gpus(fake)
+    assert reading.name == "TEST_FIXTURE GPU" and reading.memory_total_bytes == 8 * 1024 ** 3
 
 
 def test_gpu_capability_and_readings_go_out_only_when_measured(tmp_path: Path) -> None:
