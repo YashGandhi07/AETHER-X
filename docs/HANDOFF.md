@@ -1,7 +1,7 @@
 # NORTHFLINT — Project Handoff
 
 Concise, factual state for the next Claude Code session. Update at major
-milestones only. Last updated: 2026-12-02.
+milestones only. Last updated: 2026-12-02 (Section 8A prepared).
 
 ## 1. Git state
 
@@ -10,6 +10,8 @@ milestones only. Last updated: 2026-12-02.
   `YashGandhi07/AETHER-X` on 2026-12-02; GitHub redirects the old URL, so
   never create a new repository named `AETHER-X`). `origin` uses the new URL.
 - The local folder stays `~/Documents/aether-x` on purpose.
+- `feature/windows-hardware-validation` (Section 8A): PR open into `main`,
+  not merged.
 
 ## 1a. Name and compatibility
 
@@ -171,6 +173,24 @@ frontend 75 unit and 25 browser tests. The repository was then renamed, and
 its About text and topics were updated: `cuda` was removed because no
 CUDA code exists yet.
 
+## 5c. Section 8A, Windows hardware validation (PR open; physical checks pending)
+
+The Windows PC was not reachable from the development Mac (no remote access
+by design), so 8A prepares the physical validation and fixes defects found
+in review. Nothing has been run on the real PC.
+- Fix: undecodable bytes in `nvidia-smi` output raised `UnicodeDecodeError`,
+  which escaped the heartbeat loop and stopped the agent. The output is now
+  decoded as UTF-8 with replacement (regression tests with a real process).
+- Fix: "an NORTHFLINT" wording left by the rebrand.
+- `backend/tools/windows_validation.py`: a read-only tool the owner runs on
+  the PC. It records observed readings, compares the agent's GPU parsing
+  with `nvidia-smi`, and checks DPAPI, the lock and failure handling in a
+  temporary folder. Its report holds no user name or credential. Tested on
+  macOS and in the Windows CI job.
+- `docs/validation/WINDOWS_8A.md`: the procedure, with Part A (no server)
+  and an optional Part B (pairing and lifecycle on the same PC), a
+  scenario-to-test map, and a results table (all pending).
+
 ## 6. Known security and hardware-safety limitations
 
 From `backend/SECURITY.md` ("Remaining threats and limitations"):
@@ -209,8 +229,8 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. The rebrand and repository rename are complete; the next
-section needs the owner's explicit approval. Outstanding, none done yet:
+Owner review of the Section 8A PR, then the physical run of
+`docs/validation/WINDOWS_8A.md` at the PC. No later section is approved. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
