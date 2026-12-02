@@ -1,15 +1,15 @@
 # NORTHFLINT — Project Handoff
 
 Concise, factual state for the next Claude Code session. Update at major
-milestones only. Last updated: 2026-12-01.
+milestones only. Last updated: 2026-12-02.
 
 ## 1. Git state
 
-- `main` at `635c977` (PR #18, Section 7D), synced with GitHub.
-- `chore/rebrand-northflint`: renames the project from AETHER X to
-  NORTHFLINT (branding only, section 1a). PR open into `main`, not merged.
-- The GitHub repository is still `YashGandhi07/AETHER-X`; renaming it to
-  `YashGandhi07/NORTHFLINT` needs the owner's separate approval.
+- `main` at `22c82b8` (PR #19, NORTHFLINT rebrand), synced with GitHub.
+- Repository: https://github.com/YashGandhi07/NORTHFLINT (renamed from
+  `YashGandhi07/AETHER-X` on 2026-12-02; GitHub redirects the old URL, so
+  never create a new repository named `AETHER-X`). `origin` uses the new URL.
+- The local folder stays `~/Documents/aether-x` on purpose.
 
 ## 1a. Name and compatibility
 
@@ -47,6 +47,7 @@ pins them.
 | #16 | Section 7C: LAN readiness, prepared and not enabled (merge `bcab87a`) | 2026-12-01 |
 | #17 | Handoff and `.env.example` cleanup after PR #16 (merge `cf1a291`) | 2026-12-01 |
 | #18 | Section 7D: network security hardening (merge `635c977`) | 2026-12-01 |
+| #19 | Rebrand from AETHER X to NORTHFLINT, branding only (merge `22c82b8`) | 2026-12-02 |
 
 PR #2 (README environment docs) was closed without merging.
 
@@ -157,6 +158,19 @@ pairing and shutdown checks remain pending (section 7, items 1-2).
   passed, 5 skipped; Windows agent 29 passed; frontend 74 unit and 25
   browser tests.
 
+## 5b. NORTHFLINT rebrand (merged, PR #19)
+
+Branding only, no functional change. Visible names (dashboard brand and
+titles, OpenAPI title, CLI messages, C++ tool headers, docs) say NORTHFLINT;
+the identifiers in section 1a keep the old name. The home page's browser
+title now includes the product name (Next.js applies the layout's title
+template only to child routes). Merged after CI passed on `a179b41`; the
+post-merge run on `22c82b8` (run 46960415584) also passed: macOS 952
+passed, 4 skipped; Linux 951 passed, 5 skipped; Windows agent 29 passed;
+frontend 75 unit and 25 browser tests. The repository was then renamed, and
+its About text and topics were updated: `cuda` was removed because no
+CUDA code exists yet.
+
 ## 6. Known security and hardware-safety limitations
 
 From `backend/SECURITY.md` ("Remaining threats and limitations"):
@@ -195,8 +209,8 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-Owner review of the NORTHFLINT rebrand PR, then the GitHub repository
-rename (owner approval needed). No later section is approved. Outstanding, none done yet:
+None approved. The rebrand and repository rename are complete; the next
+section needs the owner's explicit approval. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
