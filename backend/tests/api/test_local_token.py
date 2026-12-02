@@ -4,6 +4,7 @@ one stops the server from starting."""
 
 from __future__ import annotations
 
+import logging
 import os
 import stat
 import threading
@@ -162,3 +163,38 @@ def test_matching_is_exact() -> None:
     for expected, presented in ((TOKEN, TOKEN + "x"), (TOKEN, TOKEN.upper()), (None, TOKEN), (TOKEN, None),
                                 ("", ""), (TOKEN, " " + TOKEN)):
         assert not local_token.matches(expected, presented)
+
+
+@pytest.mark.parametrize("host", ["127.0.0.1", "127.0.0.2", "127.255.255.254", "::1", "::ffff:127.0.0.1"])
+@pytest.mark.parametrize("headers", [
+    {},                                                         # plain command-line client
+    {"X-Forwarded-For": "127.0.0.1"}, {"Forwarded": "for=127.0.0.1"}, {"X-Real-IP": "127.0.0.1"},
+    {"Sec-Fetch-Site": "none"}, {"Origin": "http://127.0.0.1:3000"},   # claiming to be a browser
+    {"Origin": "null"}, {"Host": "localhost"}])
+def test_no_loopback_spelling_or_header_replaces_the_token(tmp_path: Path, fetch: CountingFetch,
+                                                           fake_run: FakeBenchmarkRun, host: str,
+                                                           headers: dict[str, str]) -> None:
+    client, _ = _app(tmp_path, fetch, fake_run)
+    with TestClient(client.app, raise_server_exceptions=False, client=(host, 50000)) as local:
+        for path in (RUN, "/api/v1/telemetry/resume", "/api/v1/telemetry/samples",
+                     "/api/v1/telemetry/resume/", "/api/v1//telemetry/resume", "/api/v1/benchmarks/run/"):
+            assert local.post(path, json=VALID, headers=headers).status_code in (400, 403, 404, 405)
+    assert fake_run.specs == []
+
+
+def test_the_token_never_appears_in_logs_or_responses(tmp_path: Path, fetch: CountingFetch,
+                                                     fake_run: FakeBenchmarkRun,
+                                                     caplog: pytest.LogCaptureFixture) -> None:
+    client, token_file = _app(tmp_path, fetch, fake_run)
+    logging.getLogger("aether").propagate = True
+    try:
+        with caplog.at_level(logging.DEBUG, logger="aether"), client:
+            token = token_file.read_text().strip()
+            responses = [client.post(RUN, json=VALID, headers={local_token.HEADER: token}),
+                         client.post(RUN, json=VALID, headers={local_token.HEADER: token + "x"}),
+                         client.post(RUN, json={"bad": 1}, headers={local_token.HEADER: token})]
+    finally:
+        logging.getLogger("aether").propagate = False
+    assert [r.status_code for r in responses] == [200, 403, 422]
+    assert all(token not in r.text and token not in str(r.headers) for r in responses)
+    assert token not in caplog.text and str(token_file) in caplog.text      # the path is logged, never the value
