@@ -167,4 +167,6 @@ jobs:
           cache-dependency-path: backend/requirements-dev.txt
       - run: python -m pip install -r backend/requirements-dev.txt
       - name: Agent tests on Windows
-        run: python -m pytest backend/tests/test_agent_windows.py
+        # -rs lists every skip. The validation tool's tests check DPAPI and the
+        # lock for real here; GPU checks see no driver (no GPU on the runner).
+        run: python -m pytest -rs backend/tests/test_agent_windows.py backend/tests/test_windows_validation.py
