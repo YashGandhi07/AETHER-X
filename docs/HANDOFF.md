@@ -5,9 +5,8 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `865595f` (merge of PR #15), synced with GitHub.
-- `feature/lan-readiness` (Section 7C): pushed, open as PR #16, not merged.
-  Merging needs the owner's separate approval.
+- `main` at `bcab87a` (merge of PR #16, Section 7C), synced with GitHub.
+  Later handoff-only updates are merged on top. No open feature PRs.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -27,6 +26,7 @@ milestones only. Last updated: 2026-12-01.
 | #14 | Draft: Linux CI trial, merged into the 7B branch | 2026-12-01 |
 | #13 | Section 7B: secure transport foundation, loopback only (merge `4d9b3e0`) | 2026-12-01 |
 | #15 | Handoff update after PR #13 (merge `865595f`) | 2026-12-01 |
+| #16 | Section 7C: LAN readiness, prepared and not enabled (merge `bcab87a`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
@@ -49,7 +49,7 @@ understates the uncertainty (samples within a run are not independent).
 Real data: identical-settings runs 0.4139 → 0.4028 ms (−2.68 %),
 p = 0.010, reported as run-to-run variation.
 
-## 5. Sections 7B (merged, PR #13) and 7C (PR #16, open)
+## 5. Sections 7B (merged, PR #13) and 7C (merged, PR #16)
 
 7B: agent HTTPS with one pinned CA (host name, expiry, TLS 1.2+), the CA
 bound to the credential; the API refuses proxy forwarding headers. A Linux
@@ -82,7 +82,7 @@ macOS-only IOPlatformUUID test); Windows agent 29 passed; frontend 74 unit
 and 25 browser tests. Migrations 0001-0005 applied to an empty database,
 and `alembic check` was clean on both.
 
-Final review fixes (on PR #16):
+Final review fixes (in PR #16):
 - PKI path bug: the tool checked and created `~`-expanded, resolved
   folders, but wrote keys to the path as given. A quoted `~/pki` crashed,
   and a literal `./~` folder inside a repository would have received the
@@ -96,6 +96,12 @@ Final review fixes (on PR #16):
 - Test data: this Mac's LAN address in five test files replaced with
   RFC 5737 `192.0.2.19`. Assertions unchanged. The old address remains in
   the history of `main`; history is not rewritten.
+
+Merged with a normal merge commit after CI passed on the final head
+`f9bbb27` (run 46790057642): macOS 858 passed, 4 skipped; Linux 857
+passed, 5 skipped; Windows agent 29 passed; frontend 74 unit and 25
+browser tests. LAN access stays disabled; real RTX 4060 Ti, Windows
+pairing and shutdown checks remain pending (section 7, items 1-2).
 
 ## 6. Known security and hardware-safety limitations
 
@@ -129,7 +135,7 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-Owner merge review of PR #16; no new section approved. Outstanding, none done yet:
+None. Section 7D is not approved. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
