@@ -6,8 +6,8 @@ milestones only. Last updated: 2026-12-01.
 ## 1. Git state
 
 - `main` at `cf1a291` (PR #17, handoff after the PR #16 merge), synced with GitHub.
-- `feature/network-hardening` (Section 7D): local commits, not pushed. Push
-  and PR need the owner's approval.
+- `feature/network-hardening` (Section 7D): pushed, PR open into `main`, not
+  merged. Merging needs the owner's separate approval.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -104,7 +104,7 @@ passed, 5 skipped; Windows agent 29 passed; frontend 74 unit and 25
 browser tests. LAN access stays disabled; real RTX 4060 Ti, Windows
 pairing and shutdown checks remain pending (section 7, items 1-2).
 
-## 5a. Section 7D, network hardening (local branch)
+## 5a. Section 7D, network hardening (PR open)
 
 - `3582e17` local operator token. Command-line writes (benchmark run,
   telemetry recording and resume) need `X-AETHER-Local-Token` from an
@@ -121,10 +121,19 @@ pairing and shutdown checks remain pending (section 7, items 1-2).
   connections leave the HTTPS server serving.
 - Docs: SECURITY.md 7D section, trust-boundary table and limitations;
   backend README token usage.
-- Local results (macOS, 2026-12-01): Python 902 passed, 4 skipped (Win32
-  only), 0 failed (858 before 7D, plus 44 new tests). Mutation 48/48 (7 new).
-  C++ 4/4. Frontend code unchanged. No CI run yet. Tests never wrote a real
-  token file (`~/.aether-x` does not exist).
+- Final review: `a477566` fixes a regression found in review. The
+  dashboard's suggested curl commands for resume and recording lacked the
+  token and would have been refused; a frontend test now checks this.
+  `5709734` adds tests that loopback spellings, forwarding and browser-like
+  headers, and path variants cannot replace the token, and that the token
+  never reaches logs or responses. `9545393` states the unencrypted TLS
+  server key as its own limitation.
+- Local results (macOS, 2026-12-01), before the final review: Python 902
+  passed, 4 skipped (Win32 only), 0 failed (858 before 7D, plus 44 new).
+  Mutation 48/48 (7 new). C++ 4/4. The review then added 41 backend test
+  cases (`test_local_token.py`, 55 passed) and a frontend assertion
+  (lint, types, 74/74 unit, build). Tests never wrote a real token file.
+  CI results are recorded in the PR.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -132,7 +141,8 @@ From `backend/SECURITY.md` ("Remaining threats and limitations"):
 - Loopback only. HTTPS, HSTS and Secure cookies work on a loopback TLS
   listener, but LAN listening is off (steps in SECURITY.md 7C).
 - PKI: the CA key is passphrase-encrypted (7D), but there is no hardware key,
-  CRL or OCSP, and the server key is unencrypted (0600). Revocation means a
+  CRL or OCSP. The TLS server key is unencrypted (0600) so the server can
+  start unattended; rotate it if in doubt. Revocation means a
   new CA and pairing every device again. A weak passphrase can be brute-forced
   offline if `ca.key` is stolen.
 - Rate limits key on the socket address (IPv6 per /64). Devices behind one
