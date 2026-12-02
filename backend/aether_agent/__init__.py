@@ -1,4 +1,4 @@
-"""NORTHFLINT desktop agent: pairs this computer with an NORTHFLINT server (with
+"""NORTHFLINT desktop agent: pairs this computer with a NORTHFLINT server (with
 the owner's explicit approval) and reports authenticated heartbeats with
 genuine hardware facts and live CPU and memory load.
 

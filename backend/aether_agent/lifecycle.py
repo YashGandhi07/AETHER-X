@@ -136,7 +136,7 @@ class Agent:
         """Exchanges the owner's pairing code for a (pending) credential and saves it."""
         self.store.ensure_dir()
         if self.store.exists():
-            raise AgentError("This computer already has an NORTHFLINT identity. Run 'forget' first "
+            raise AgentError("This computer already has a NORTHFLINT identity. Run 'forget' first "
                              "(and revoke the old device on the Devices page).")
         code = "".join(pairing_code.split()).upper()
         if not 12 <= len(code.replace("-", "")) <= 32:
