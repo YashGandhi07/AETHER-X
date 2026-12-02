@@ -43,7 +43,7 @@ def test_loopback_servers_are_accepted(url: str) -> None:
     assert validate_server_url(url) == url.rstrip("/")
 
 
-@pytest.mark.parametrize("url", ["http://192.168.2.19:8000", "http://10.0.0.1", "https://example.com",
+@pytest.mark.parametrize("url", ["http://192.0.2.19:8000", "http://10.0.0.1", "https://example.com",
                                  "http://0.0.0.0:8000", "ftp://127.0.0.1", "http://127.0.0.1:8000/api",
                                  "http://user:pw@127.0.0.1:8000", "http://127.0.0.1:8000?x=1", "127.0.0.1:8000",
                                  "http://localhost.evil.example"])

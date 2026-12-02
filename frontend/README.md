@@ -13,7 +13,7 @@ chart library.
 
 ```bash
 # 1. The backend, from the repository root (see backend/README.md)
-backend/.venv/bin/uvicorn aether_api.main:app --app-dir backend --host 127.0.0.1 --port 8000
+(cd backend && .venv/bin/python -m aether_api.serve)
 
 # 2. The dashboard
 cd frontend

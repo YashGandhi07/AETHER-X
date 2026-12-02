@@ -20,19 +20,19 @@ from .conftest import CountingFetch
 # ---------- /api/v1/health ----------
 
 
-def test_health_reports_version_and_engine_status(client: TestClient,
+def test_health_reports_version_and_engine_status(local_client: TestClient,
                                                   monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(health_route, "_engine_available", lambda: True)
-    response = client.get("/api/v1/health")
+    response = local_client.get("/api/v1/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "aether-x-api",
                                "version": __version__, "engine_available": True}
 
 
-def test_health_is_degraded_without_engine(client: TestClient,
+def test_health_is_degraded_without_engine(local_client: TestClient,
                                            monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(health_route, "_engine_available", lambda: False)
-    body = client.get("/api/v1/health").json()
+    body = local_client.get("/api/v1/health").json()
     assert body["status"] == "degraded" and body["engine_available"] is False
 
 
@@ -44,8 +44,8 @@ def test_health_never_calls_the_engine(client: TestClient, fetch: CountingFetch)
 # ---------- /api/v1/system ----------
 
 
-def test_system_returns_typed_metadata(client: TestClient) -> None:
-    response = client.get("/api/v1/system")
+def test_system_returns_typed_metadata(local_client: TestClient) -> None:
+    response = local_client.get("/api/v1/system")
     assert response.status_code == 200
     body = response.json()
     assert set(body) == {"collected_at_utc", "host", "engine_build"}
@@ -55,14 +55,14 @@ def test_system_returns_typed_metadata(client: TestClient) -> None:
     assert body["engine_build"]["cxx_standard"] == "C++20"
 
 
-def test_system_unavailable_values_are_explicit_nulls(client: TestClient) -> None:
-    host = client.get("/api/v1/system").json()["host"]
+def test_system_unavailable_values_are_explicit_nulls(local_client: TestClient) -> None:
+    host = local_client.get("/api/v1/system").json()["host"]
     for field in ("os_version", "kernel_release", "cache_line_bytes"):
         assert field in host and host[field] is None
 
 
-def test_system_exposes_only_intended_fields(client: TestClient) -> None:
-    body = client.get("/api/v1/system").json()
+def test_system_exposes_only_intended_fields(local_client: TestClient) -> None:
+    body = local_client.get("/api/v1/system").json()
     assert set(body["host"]) == {
         "os_family", "os_version", "os_build", "kernel_release", "architecture",
         "process_translated", "cpu_model", "logical_cpus", "physical_cpus", "core_types",
@@ -72,9 +72,9 @@ def test_system_exposes_only_intended_fields(client: TestClient) -> None:
         "assertions_enabled"}
 
 
-def test_system_metadata_is_collected_once(client: TestClient, fetch: CountingFetch) -> None:
+def test_system_metadata_is_collected_once(local_client: TestClient, fetch: CountingFetch) -> None:
     for _ in range(5):
-        assert client.get("/api/v1/system").status_code == 200
+        assert local_client.get("/api/v1/system").status_code == 200
     assert fetch.calls == 1
 
 
@@ -84,13 +84,13 @@ def test_system_metadata_is_collected_once(client: TestClient, fetch: CountingFe
     (BenchmarkProcessError(1, "", "error: /secret/path exploded"), 502, "engine_failed"),
     (BenchmarkOutputError("invalid report at $.system.cpu_model"), 502, "engine_bad_output"),
 ])
-def test_engine_failures_map_to_safe_errors(client: TestClient, fetch: CountingFetch,
+def test_engine_failures_map_to_safe_errors(local_client: TestClient, fetch: CountingFetch,
                                             error: Exception, status: int, code: str) -> None:
     def fail() -> None:
         raise error
 
     fetch.result = fail  # type: ignore[assignment]
-    response = client.get("/api/v1/system")
+    response = local_client.get("/api/v1/system")
     assert response.status_code == status
     body = response.json()
     assert body["error"]["code"] == code
@@ -98,14 +98,14 @@ def test_engine_failures_map_to_safe_errors(client: TestClient, fetch: CountingF
     assert "/secret/path" not in response.text and "$.system" not in response.text
 
 
-def test_failures_are_not_cached(client: TestClient, fetch: CountingFetch) -> None:
+def test_failures_are_not_cached(local_client: TestClient, fetch: CountingFetch) -> None:
     from .conftest import synthetic_system_report
 
     def fail():  # type: ignore[no-untyped-def]
         raise ExecutableNotFoundError("not built")
 
     fetch.result = fail
-    assert client.get("/api/v1/system").status_code == 503
+    assert local_client.get("/api/v1/system").status_code == 503
     fetch.result = synthetic_system_report  # engine built in the meantime
-    assert client.get("/api/v1/system").status_code == 200
+    assert local_client.get("/api/v1/system").status_code == 200
     assert fetch.calls == 2

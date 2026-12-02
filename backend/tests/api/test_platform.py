@@ -18,25 +18,25 @@ from .conftest import CountingFetch
 # ---------- consistent error responses ----------
 
 
-def test_unknown_route_uses_error_format(client: TestClient) -> None:
-    response = client.get("/api/v1/does-not-exist")
+def test_unknown_route_uses_error_format(local_client: TestClient) -> None:
+    response = local_client.get("/api/v1/does-not-exist")
     assert response.status_code == 404
     assert response.json()["error"]["code"] == "not_found"
 
 
-def test_wrong_method_uses_error_format(client: TestClient) -> None:
-    response = client.post("/api/v1/health")
+def test_wrong_method_uses_error_format(local_client: TestClient) -> None:
+    response = local_client.post("/api/v1/health")
     assert response.status_code == 405
     assert response.json()["error"]["code"] == "method_not_allowed"
 
 
-def test_unhandled_exception_is_generic_500(client: TestClient, fetch: CountingFetch,
+def test_unhandled_exception_is_generic_500(local_client: TestClient, fetch: CountingFetch,
                                             caplog: pytest.LogCaptureFixture) -> None:
     def crash():  # type: ignore[no-untyped-def]
         raise RuntimeError("database password is hunter2")
 
     fetch.result = crash
-    response = client.get("/api/v1/system")
+    response = local_client.get("/api/v1/system")
     assert response.status_code == 500
     assert response.json()["error"] == {
         "code": "internal_error", "message": "An internal error occurred.",
@@ -47,42 +47,42 @@ def test_unhandled_exception_is_generic_500(client: TestClient, fetch: CountingF
 # ---------- request ids ----------
 
 
-def test_request_id_generated_and_echoed(client: TestClient) -> None:
-    generated = client.get("/api/v1/health").headers["X-Request-ID"]
+def test_request_id_generated_and_echoed(local_client: TestClient) -> None:
+    generated = local_client.get("/api/v1/health").headers["X-Request-ID"]
     assert len(generated) == 32
-    assert client.get("/api/v1/health", headers={"X-Request-ID": "trace-123"}).headers["X-Request-ID"] == "trace-123"
+    assert local_client.get("/api/v1/health", headers={"X-Request-ID": "trace-123"}).headers["X-Request-ID"] == "trace-123"
 
 
-def test_unsafe_request_id_is_replaced(client: TestClient) -> None:
+def test_unsafe_request_id_is_replaced(local_client: TestClient) -> None:
     hostile = 'x"}\n{"level":"FAKE'
-    returned = client.get("/api/v1/health", headers={"X-Request-ID": hostile}).headers["X-Request-ID"]
+    returned = local_client.get("/api/v1/health", headers={"X-Request-ID": hostile}).headers["X-Request-ID"]
     assert returned != hostile and len(returned) == 32
 
 
-def test_security_header_present(client: TestClient) -> None:
-    assert client.get("/api/v1/health").headers["X-Content-Type-Options"] == "nosniff"
+def test_security_header_present(local_client: TestClient) -> None:
+    assert local_client.get("/api/v1/health").headers["X-Content-Type-Options"] == "nosniff"
 
 
 # ---------- CORS ----------
 
 
-def test_cors_allows_configured_origin_with_credentials(client: TestClient) -> None:
+def test_cors_allows_configured_origin_with_credentials(local_client: TestClient) -> None:
     # The dashboard sends the owner's session cookie, so credentials are allowed,
     # but only for the explicitly listed origins (never '*').
-    response = client.options("/api/v1/system", headers={
+    response = local_client.options("/api/v1/system", headers={
         "Origin": "http://localhost:3000", "Access-Control-Request-Method": "GET"})
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert response.headers["access-control-allow-credentials"] == "true"
 
 
-def test_cors_preflight_allows_the_csrf_header_only_for_configured_origins(client: TestClient) -> None:
-    allowed = client.options("/api/v1/auth/logout", headers={
+def test_cors_preflight_allows_the_csrf_header_only_for_configured_origins(local_client: TestClient) -> None:
+    allowed = local_client.options("/api/v1/auth/logout", headers={
         "Origin": "http://127.0.0.1:3000", "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "x-csrf-token, content-type"})
     assert allowed.status_code == 200
     assert "x-csrf-token" in allowed.headers["access-control-allow-headers"].lower()
-    refused = client.options("/api/v1/auth/logout", headers={
+    refused = local_client.options("/api/v1/auth/logout", headers={
         "Origin": "https://evil.example", "Access-Control-Request-Method": "POST",
         "Access-Control-Request-Headers": "x-csrf-token"})
     assert refused.status_code == 400 and "access-control-allow-origin" not in refused.headers
@@ -96,8 +96,8 @@ def test_cors_rejects_unknown_origin(client: TestClient) -> None:
     assert "access-control-allow-origin" not in simple.headers
 
 
-def test_cors_only_allows_get_and_post(client: TestClient) -> None:
-    response = client.options("/api/v1/system", headers={
+def test_cors_only_allows_get_and_post(local_client: TestClient) -> None:
+    response = local_client.options("/api/v1/system", headers={
         "Origin": "http://localhost:3000", "Access-Control-Request-Method": "DELETE"})
     assert response.status_code == 400
 
@@ -147,7 +147,8 @@ def test_access_log_records_each_request(fetch: CountingFetch, settings: Setting
     app = create_app(settings, SystemInfoProvider(fetch))
     logging.getLogger("aether").propagate = True  # let caplog see the records
     try:
-        with caplog.at_level(logging.INFO, logger="aether.api.access"), TestClient(app) as client:
+        with caplog.at_level(logging.INFO, logger="aether.api.access"), \
+                TestClient(app, client=("127.0.0.1", 50000)) as client:
             client.get("/api/v1/health?token=secret", headers={"X-Request-ID": "log-check"})
     finally:
         logging.getLogger("aether").propagate = False

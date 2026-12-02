@@ -29,13 +29,12 @@
     "id": "loopback-only",
     "breaks": "refusing non-loopback clients",
     "file": "aether_api/routes/access.py",
-    "find": "    if not _is_loopback(request.client.host if request.client else None):",
+    "find": "    if not is_loopback(request.client.host if request.client else None):",
     "replace": "    if False:",
     "tests": [
-      "tests/api/test_agent_security.py",
-      "tests/api/test_auth.py",
+      "tests/api/test_network_policy.py",
       "-k",
-      "non_loopback or remote"
+      "route_checks_refuse"
     ]
   },
   {
@@ -448,6 +447,54 @@
       "tests/api/test_secure_transport.py",
       "-k",
       "untrusted_server_certificates"
+    ]
+  },
+  {
+    "id": "network-policy",
+    "breaks": "the app-wide policy refuses every non-loopback client",
+    "file": "aether_api/network.py",
+    "find": "            if not is_loopback(client[0] if client else None) and not remote_request_allowed(",
+    "replace": "            if False and not remote_request_allowed(",
+    "tests": [
+      "tests/api/test_network_policy.py",
+      "-k",
+      "policy"
+    ]
+  },
+  {
+    "id": "listener-every-network",
+    "breaks": "0.0.0.0 and :: listeners are refused",
+    "file": "aether_api/listener.py",
+    "find": "        if address.is_unspecified:",
+    "replace": "        if False:",
+    "tests": [
+      "tests/api/test_lan_readiness.py",
+      "-k",
+      "unsafe_listeners"
+    ]
+  },
+  {
+    "id": "listener-lan-gate",
+    "breaks": "a LAN listener cannot be started in this version",
+    "file": "aether_api/listener.py",
+    "find": "    if not listener.loopback and not LAN_LISTENER_AVAILABLE:",
+    "replace": "    if False:",
+    "tests": [
+      "tests/api/test_lan_readiness.py",
+      "-k",
+      "cannot_start or never_starts"
+    ]
+  },
+  {
+    "id": "secure-cookie-https",
+    "breaks": "the session cookie is Secure over HTTPS",
+    "file": "aether_api/routes/auth.py",
+    "find": "return bool(settings.session_cookie_secure or request.url.scheme == \"https\")",
+    "replace": "return bool(settings.session_cookie_secure)",
+    "tests": [
+      "tests/api/test_lan_readiness.py",
+      "-k",
+      "secure_over_https"
     ]
   }
 ]

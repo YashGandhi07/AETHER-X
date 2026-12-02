@@ -241,7 +241,7 @@ def test_app_holds_database_and_disposes_it_on_shutdown(fetch: Any, fake_run: An
     database = _RecordingDatabase()
     app = create_app(Settings(), SystemInfoProvider(fetch), BenchmarkService(fake_run, store),
                      database=database)  # type: ignore[arg-type]
-    with TestClient(app) as client:
+    with TestClient(app, client=("127.0.0.1", 50000)) as client:
         assert app.state.database is database
         assert client.get("/api/v1/health").status_code == 200  # no database needed
         assert database.disposed == 0

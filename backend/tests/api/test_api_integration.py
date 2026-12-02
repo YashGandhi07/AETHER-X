@@ -38,7 +38,7 @@ pytestmark = pytest.mark.skipif(
 
 
 def test_real_health_and_system() -> None:
-    with TestClient(create_app(Settings())) as client:
+    with TestClient(create_app(Settings()), client=("127.0.0.1", 50000)) as client:
         health = client.get("/api/v1/health").json()
         assert health["status"] == "ok" and health["engine_available"] is True
 

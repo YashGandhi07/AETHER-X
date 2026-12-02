@@ -24,8 +24,8 @@ from aether_api.db_models import AuditEvent, Device, DevicePairing
 from .account_support import DASHBOARD, Env, FakeAgent, login, make_env, owner_headers, pair_device
 
 # Private, link-local, public, IPv6 and IPv4-mapped addresses: none is loopback.
-REMOTE_CLIENTS = ["192.168.2.19", "10.0.0.7", "172.16.0.1", "169.254.1.1", "8.8.8.8", "fe80::1",
-                  "2001:db8::1", "::ffff:192.168.2.19"]
+REMOTE_CLIENTS = ["192.0.2.19", "10.0.0.7", "172.16.0.1", "169.254.1.1", "8.8.8.8", "fe80::1",
+                  "2001:db8::1", "::ffff:192.0.2.19"]
 
 
 @pytest.fixture

@@ -2,8 +2,8 @@
 
 Trust boundaries:
 
-* Network: only loopback clients are served (``local_only``). Nothing here
-  is safe to expose beyond 127.0.0.1 yet; see the README's threat model.
+* Network: only loopback clients are served (``local_only``), enforced for
+  the whole app by ``network.NetworkPolicy`` and again by these checks.
 * Browser origin: a request carrying an Origin outside AETHER_CORS_ORIGINS
   is refused (``origin_not_allowed``): a page on another site could
   otherwise make the owner's browser call localhost.
@@ -28,7 +28,6 @@ Trust boundaries:
 
 from __future__ import annotations
 
-import ipaddress
 from typing import Callable, Optional
 
 from fastapi import Request
@@ -36,20 +35,9 @@ from fastapi import Request
 from ..auth import CSRF_HEADER, SESSION_COOKIE, AuthService, SessionInfo, csrf_matches
 from ..devices import DeviceAuthenticationError, DevicePrincipal, DeviceService
 from ..errors import AccessDeniedError, AuthenticationRequiredError
+from ..network import is_loopback
 
 _READ_METHODS = frozenset({"GET", "HEAD"})
-
-
-def _is_loopback(host: str | None) -> bool:
-    if not host:
-        return False
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:  # e.g. a non-IP test client name
-        return False
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        address = address.ipv4_mapped  # ::ffff:127.0.0.1
-    return address.is_loopback
 
 
 def client_host(request: Request) -> str:
@@ -62,7 +50,7 @@ def is_browser(request: Request) -> bool:
 
 def require_local_origin(request: Request) -> None:
     """Loopback client and, if a browser says where it comes from, an allowed origin."""
-    if not _is_loopback(request.client.host if request.client else None):
+    if not is_loopback(request.client.host if request.client else None):
         raise AccessDeniedError("local_only", "This endpoint is only available from localhost.")
     origin = request.headers.get("origin")
     if origin is not None and origin not in request.app.state.settings.cors_origins:

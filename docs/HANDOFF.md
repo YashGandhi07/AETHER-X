@@ -5,8 +5,9 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `4d9b3e0` (merge of PR #13), synced with GitHub. No open PRs.
-- This handoff update is on the local branch `docs/handoff-after-pr13`.
+- `main` at `865595f` (merge of PR #15), synced with GitHub.
+- `feature/lan-readiness` (Section 7C): pushed, open as PR #16, not merged.
+  Merging needs the owner's separate approval.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -25,6 +26,7 @@ milestones only. Last updated: 2026-12-01.
 | #12 | Handoff update after PR #10 (merge `913e0f2`) | 2026-12-01 |
 | #14 | Draft: Linux CI trial, merged into the 7B branch | 2026-12-01 |
 | #13 | Section 7B: secure transport foundation, loopback only (merge `4d9b3e0`) | 2026-12-01 |
+| #15 | Handoff update after PR #13 (merge `865595f`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
@@ -47,38 +49,63 @@ understates the uncertainty (samples within a run are not independent).
 Real data: identical-settings runs 0.4139 → 0.4028 ms (−2.68 %),
 p = 0.010, reported as run-to-run variation.
 
-## 5. Section 7B, secure transport foundation (merged, PR #13)
+## 5. Sections 7B (merged, PR #13) and 7C (PR #16, open)
 
-- `7970867` agent HTTPS with one pinned CA (no system store), host-name,
-  expiry and TLS 1.2+ checks, CA fingerprint bound to the credential.
-- `0a6a85e` the API refuses `Forwarded`, `X-Forwarded-*` and `X-Real-IP`
-  (uvicorn's defaults would let a locally relayed request claim loopback).
-- `b6e4b8f`, `fb3a34e`, `665a463` docs: SECURITY.md 7B design, checklist.
+7B: agent HTTPS with one pinned CA (host name, expiry, TLS 1.2+), the CA
+bound to the credential; the API refuses proxy forwarding headers. A Linux
+CI job joined macOS after four macOS capacity cancellations; Linux exposed
+two test issues (a macOS-only CPU-model assumption, a TCP-reset race),
+fixed without weakening assertions.
 
-Tested on 127.0.0.1 with throwaway certs. Refused before sending: expired,
-not-yet-valid, wrongly named, foreign-CA and self-signed certificates;
-http/https mismatch; a swapped CA. The server refuses revoked or unknown
-credentials, replays, oversized bodies and spoofed `X-Forwarded-For`.
-Also tested: 12 concurrent clients, backoff, handshake timeout, no
-credential in logs. Local: Python 764 passed, 4 skipped; mutation 37/37;
-C++ 4/4; dev database unchanged.
+7C, prepared and NOT enabled:
+- `5eb9d0c` one app-wide policy answering 403 to every non-loopback client.
+  This fixed a real gap: `/health`, `/system` (hardware details) and the
+  docs had no loopback check of their own. Route checks stay as a tested
+  second layer. Only pair/claim, heartbeat and goodbye may later open, to
+  agents over HTTPS (`REMOTE_AGENTS_AVAILABLE = False`).
+- `4dc1e80` `python -m aether_api.serve` validates listeners: refuses
+  0.0.0.0, ::, public, link-local and plain-HTTP LAN addresses; checks the
+  certificate's names, CA flag, key match, key mode and days left. It will
+  not start a LAN listener (`LAN_LISTENER_AVAILABLE = False`).
+  `python -m tools.pki` manages a private CA, 90-day server certificates
+  and rotation. HTTPS adds HSTS and Secure cookies.
+- Tests: forged forwarding headers versus rate limits, unsafe listeners,
+  certificate problems, PKI refusals, rotation end to end on loopback.
+- Mutation testing caught the route check going untested; test added.
 
-CI: after four macOS capacity cancellations, a `backend-linux` job
-(Ubuntu, PostgreSQL 18 from apt, same steps) was added; macOS is unchanged
-and still the only coverage of macOS-specific code. Linux exposed two test
-issues, both fixed without weakening assertions: a CPU-model check that
-assumed macOS (the Linux fallback reports null), and a race in the
-oversized-response test server (it closed without reading the request,
-so Linux sent a TCP reset). Final CI on `b0b91eb`, all passed: Linux
-(PostgreSQL 18.7, C++ 4/4, Python 763 + 5 expected skips), macOS (C++
-4/4, Python 764 + 4 Win32-only skips), Windows 29/29, frontend 74 unit
-and 25 browser tests.
+Results for the first five 7C commits: locally Python 851 passed,
+4 skipped (Win32 only); an earlier count of 850 was off by one. Mutation
+41/41 (the 4 new 7C mutants re-run, all killed); C++ 4/4. CI on PR #16
+(run 46787561855, commit `1119607`): all four jobs passed. macOS 851
+passed, 4 skipped; Linux 850 passed, 5 skipped (the 4 Win32 tests and the
+macOS-only IOPlatformUUID test); Windows agent 29 passed; frontend 74 unit
+and 25 browser tests. Migrations 0001-0005 applied to an empty database,
+and `alembic check` was clean on both.
+
+Final review fixes (on PR #16):
+- PKI path bug: the tool checked and created `~`-expanded, resolved
+  folders, but wrote keys to the path as given. A quoted `~/pki` crashed,
+  and a literal `./~` folder inside a repository would have received the
+  keys, bypassing the Git check. All writes now go to the checked folder.
+  Each file goes to a new exclusive temporary file (`O_NOFOLLOW`) and is
+  then renamed into place, so a symlinked key file is never written
+  through. Both server files are checked before either is written, and
+  permission errors give a message instead of a traceback. Seven
+  regression tests cover these; five fail on the old code. No stray
+  folders or keys were found on this Mac.
+- Test data: this Mac's LAN address in five test files replaced with
+  RFC 5737 `192.0.2.19`. Assertions unchanged. The old address remains in
+  the history of `main`; history is not rewritten.
 
 ## 6. Known security and hardware-safety limitations
 
 From `backend/SECURITY.md` ("Remaining threats and limitations"):
-- Loopback only, plain HTTP. Not for remote use until TLS, secure cookies,
-  real per-client rate-limit keys and a review of the local CLI exemption are in place.
+- Loopback only. HTTPS, HSTS and Secure cookies work on a loopback TLS
+  listener, but LAN listening is off. Before enabling it, review
+  per-client rate-limit keys (NAT) and the local CLI exemption.
+- The PKI tool stores the CA and server keys unencrypted (0600, 0700
+  folder): not production-grade. Keep the CA folder offline. Revocation
+  means a new CA and pairing every device again.
 - A script on an allowed dashboard origin (`127.0.0.1:3000`) can read, though
   not change, what the dashboard reads. Sessions work only from `127.0.0.1:3000`.
 - The global sign-in limit (50 failures / 15 min) can lock out the owner.
@@ -89,8 +116,9 @@ From `backend/SECURITY.md` ("Remaining threats and limitations"):
   but has not run on a real PC. DPAPI does not protect against programs
   running as the same Windows user. GPU readings are NVIDIA only and tested
   against recorded output, not real hardware.
-- Everything listens on loopback only. TLS works on loopback (7B); LAN
-  access needs the steps in SECURITY.md 7B, none of which exist yet.
+- Everything listens on loopback only, and the app refuses non-loopback
+  clients even if bound elsewhere. LAN access needs the remaining steps in
+  SECURITY.md 7C; nothing is enabled.
 - No command channel: approved actions are queued but the agent never runs them.
 
 Standing project rules (from the user):
@@ -101,8 +129,8 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None approved. Outstanding, none done yet:
-1. RTX 4060 Ti `probe` on the real PC, compared with `nvidia-smi`.
+Owner merge review of PR #16; no new section approved. Outstanding, none done yet:
+1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
 4. Native iPhone application.
@@ -113,4 +141,3 @@ None approved. Outstanding, none done yet:
 9. ML-guided optimization and reproducible reports.
 10. Final cross-platform testing and security review.
 
-Optional: an Ubuntu CI job for Python/database tests (needs a trial run).
