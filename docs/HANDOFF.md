@@ -1,17 +1,15 @@
 # NORTHFLINT — Project Handoff
 
 Concise, factual state for the next Claude Code session. Update at major
-milestones only. Last updated: 2026-12-02 (Section 8A prepared).
+milestones only. Last updated: 2026-12-02 (Section 8A merged; physical checks pending).
 
 ## 1. Git state
 
-- `main` at `22c82b8` (PR #19, NORTHFLINT rebrand), synced with GitHub.
+- `main` at `2438399` (PR #21, Section 8A), synced with GitHub.
 - Repository: https://github.com/YashGandhi07/NORTHFLINT (renamed from
   `YashGandhi07/AETHER-X` on 2026-12-02; GitHub redirects the old URL, so
   never create a new repository named `AETHER-X`). `origin` uses the new URL.
 - The local folder stays `~/Documents/aether-x` on purpose.
-- `feature/windows-hardware-validation` (Section 8A): PR open into `main`,
-  not merged.
 
 ## 1a. Name and compatibility
 
@@ -50,6 +48,8 @@ pins them.
 | #17 | Handoff and `.env.example` cleanup after PR #16 (merge `cf1a291`) | 2026-12-01 |
 | #18 | Section 7D: network security hardening (merge `635c977`) | 2026-12-01 |
 | #19 | Rebrand from AETHER X to NORTHFLINT, branding only (merge `22c82b8`) | 2026-12-02 |
+| #20 | Handoff after the rebrand (merge `0406e3b`) | 2026-12-02 |
+| #21 | Section 8A: Windows validation prepared, GPU decoding fix (merge `2438399`) | 2026-12-02 |
 
 PR #2 (README environment docs) was closed without merging.
 
@@ -173,23 +173,45 @@ frontend 75 unit and 25 browser tests. The repository was then renamed, and
 its About text and topics were updated: `cuda` was removed because no
 CUDA code exists yet.
 
-## 5c. Section 8A, Windows hardware validation (PR open; physical checks pending)
+## 5c. Section 8A, Windows hardware validation (merged, PR #21; physical checks pending)
 
-The Windows PC was not reachable from the development Mac (no remote access
-by design), so 8A prepares the physical validation and fixes defects found
-in review. Nothing has been run on the real PC.
-- Fix: undecodable bytes in `nvidia-smi` output raised `UnicodeDecodeError`,
-  which escaped the heartbeat loop and stopped the agent. The output is now
-  decoded as UTF-8 with replacement (regression tests with a real process).
-- Fix: "an NORTHFLINT" wording left by the rebrand.
-- `backend/tools/windows_validation.py`: a read-only tool the owner runs on
-  the PC. It records observed readings, compares the agent's GPU parsing
-  with `nvidia-smi`, and checks DPAPI, the lock and failure handling in a
-  temporary folder. Its report holds no user name or credential. Tested on
-  macOS and in the Windows CI job.
-- `docs/validation/WINDOWS_8A.md`: the procedure, with Part A (no server)
-  and an optional Part B (pairing and lifecycle on the same PC), a
-  scenario-to-test map, and a results table (all pending).
+The Windows PC is not reachable from the development Mac (no remote access
+by design), so 8A prepared the physical validation and fixed defects found
+in review.
+
+Implemented and verified in CI (on PR head `5fa7c0d`, run 46968722598):
+- `df54032`: undecodable bytes in `nvidia-smi` output raised
+  `UnicodeDecodeError`, which escaped the heartbeat loop and stopped the
+  agent. The output is now decoded as UTF-8 with replacement (regression
+  tests, one with a real process).
+- `2d46c97`: "an NORTHFLINT" wording left by the rebrand.
+- `1b01e59`: `backend/tools/windows_validation.py`, a read-only tool the
+  owner runs on the PC. It records observed readings, compares the agent's
+  GPU parsing with `nvidia-smi`, and checks DPAPI, the lock and failure
+  handling in a temporary folder. Its report holds no user-name path or
+  credential.
+- `5fa7c0d`: the tool also flags a venv built from the Microsoft Store
+  Python (found in the pre-merge audit).
+- `c468be2`: `docs/validation/WINDOWS_8A.md`, the procedure.
+- CI: macOS 962 passed, 5 skipped; Linux 961 passed, 6 skipped; Windows
+  runner 36 passed, 4 skipped (real DPAPI and lock, no GPU); frontend 75
+  unit and 25 browser tests; C++ 4/4. Every skip runs on another platform.
+  The six agent security mutants were all detected.
+- Merged as `2438399` (normal merge, five commits kept). Post-merge CI on
+  `2438399` (run 46972135083) passed with the same counts: macOS 962
+  passed, 5 skipped; Linux 961 passed, 6 skipped; Windows runner 36 passed,
+  4 skipped; frontend 75 unit and 25 browser tests; C++ 4/4.
+
+Not yet done (pending, at the physical PC; nothing has been run there):
+- Part A of the procedure: tests on the PC, the validation tool's report,
+  `probe`, and comparison with `nvidia-smi` and Task Manager.
+- Part B (optional): pairing, console close, Ctrl+C and Ctrl+Break,
+  unexpected termination, server offline, revocation, sign-out.
+- The results table in `docs/validation/WINDOWS_8A.md` stays "Pending"
+  until those steps are run.
+
+Separate maintenance task: issue #22, the deprecated ESLint 9.39.5 (dev
+only, `npm audit` clean). Not part of 8A.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -229,8 +251,9 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-Owner review of the Section 8A PR, then the physical run of
-`docs/validation/WINDOWS_8A.md` at the PC. No later section is approved. Outstanding, none done yet:
+The owner's physical run of `docs/validation/WINDOWS_8A.md` at the
+Windows PC, then a results update. No later section (8B or beyond) is
+approved. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).
