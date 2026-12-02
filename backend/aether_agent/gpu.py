@@ -61,6 +61,9 @@ def read_nvidia_gpus(path: Optional[Path] = None, run: Callable[..., Any] = subp
     try:
         result = run([str(path), f"--query-gpu={','.join(QUERY_FIELDS)}", "--format=csv,noheader,nounits"],
                      capture_output=True, text=True, timeout=TIMEOUT_S, check=False, stdin=subprocess.DEVNULL,
+                     # Never the console code page, and never an exception: an undecodable byte
+                     # would otherwise escape the heartbeat loop and stop the agent.
+                     encoding="utf-8", errors="replace",
                      # nvidia-smi needs SystemRoot on Windows to load its DLLs; nothing else is passed on.
                      env={"SystemRoot": os.environ.get("SystemRoot", r"C:\Windows")} if windows
                      else {"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
@@ -77,7 +80,7 @@ def parse_query_output(text: str) -> list[GpuReading]:
     for row in csv.reader(text.splitlines(), skipinitialspace=True):
         if len(row) != len(QUERY_FIELDS):
             continue
-        name = "".join(ch for ch in row[0].strip() if ch.isprintable())[:128]
+        name = "".join(ch for ch in row[0].strip() if ch.isprintable() and ch != "\ufffd").strip()[:128]
         if not name:
             continue
         total_mib, free_mib = _number(row[1], 1, 2 ** 30), _number(row[2], 0, 2 ** 30)

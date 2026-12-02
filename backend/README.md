@@ -294,7 +294,7 @@ recorded `nvidia-smi` output. Linux paths have not been run.
 ### Trying the agent on a Windows PC
 
 The agent only talks to a server on the same computer, so a Windows PC can
-pair only with an NORTHFLINT server running on that PC; it cannot reach the
+pair only with a NORTHFLINT server running on that PC; it cannot reach the
 Mac yet. Checking what the agent reads needs no server at all:
 
 ```powershell
@@ -309,6 +309,10 @@ py -3.14 -m venv .venv
 `probe` should show the CPU's marketing name, `"os_family": "windows"` and,
 with an NVIDIA driver installed, one entry per GPU. Compare it with Task
 Manager and `nvidia-smi`; a value missing from both is expected to be missing.
+
+The full Section 8A procedure, including a read-only validation tool
+(`python -m tools.windows_validation`) that records what it observes on the
+PC, is in [`docs/validation/WINDOWS_8A.md`](../docs/validation/WINDOWS_8A.md).
 
 For the full pairing flow, also set up PostgreSQL, the API and the dashboard
 on that PC as described above, then use `pair` and `run` as on macOS. Stop it

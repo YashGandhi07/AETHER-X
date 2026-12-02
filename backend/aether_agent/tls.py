@@ -1,4 +1,4 @@
-"""TLS settings for talking to an NORTHFLINT server over HTTPS.
+"""TLS settings for talking to a NORTHFLINT server over HTTPS.
 
 The agent trusts exactly one certificate authority: the one whose
 certificate the owner gives it with ``--tls-ca-file``, normally a private CA

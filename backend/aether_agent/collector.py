@@ -2,12 +2,14 @@
 start) and live load (read for each heartbeat).
 
 Only genuine readings: a value that cannot be read is omitted, never guessed.
-Nothing here detects GPUs, so no GPU is ever claimed. No hardware identifier
+GPUs come only from the NVIDIA driver's own read-only query (``gpu.py``);
+without one, no GPU is claimed. No hardware identifier
 (serial number, platform UUID, MAC address) is read or sent; the server knows
 this device only by the random id it issued at pairing.
 
-macOS is the tested platform. The Windows and Linux branches use those
-platforms' standard sources but have not been tested.
+macOS has been run for real. The Windows branch is tested on GitHub's
+Windows runners but not yet on a physical PC (Section 8A procedure:
+docs/validation/WINDOWS_8A.md). The Linux branch has not been run.
 """
 
 from __future__ import annotations
