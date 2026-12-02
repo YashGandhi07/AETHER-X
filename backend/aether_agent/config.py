@@ -29,7 +29,8 @@ class ConfigError(ValueError):
 
 def default_state_dir(environ: Mapping[str, str] = os.environ, platform: str = sys.platform) -> Path:
     """Per-user folder outside any repository. macOS is tested; the others are
-    the platforms' conventional locations, not yet tested."""
+    the platforms' conventional locations, not yet tested. The folder names
+    predate the NORTHFLINT rename and are kept so existing credentials are found."""
     home = Path(environ.get("HOME") or Path.home())
     if platform == "darwin":
         return home / "Library" / "Application Support" / "AETHER X Agent"

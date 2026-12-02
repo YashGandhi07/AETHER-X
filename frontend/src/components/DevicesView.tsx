@@ -8,7 +8,7 @@ import { HostDetails } from "./HostDetails";
 import { RegisteredDevices } from "./RegisteredDevices";
 import { Badge, ErrorState, LoadingState, PageHeader } from "./ui";
 
-/** What AETHER X can do with a device today, and what is planned. Nothing here is a control. */
+/** What NORTHFLINT can do with a device today, and what is planned. Nothing here is a control. */
 export const CAPABILITIES = [
   { name: "Live CPU and memory telemetry", detail: "Dashboard, via the local SSE stream", available: true },
   { name: "Saved telemetry history", detail: "PostgreSQL, recorded on request", available: true },
@@ -31,7 +31,7 @@ export function DevicesView() {
     <>
       <PageHeader
         title="Devices"
-        description="The machine running AETHER X, and the devices you have paired with it."
+        description="The machine running NORTHFLINT, and the devices you have paired with it."
         actions={<button type="button" className="button" onClick={() => { system.reload(); reading.reload(); }}>Refresh</button>}
       />
       <div className="stack">

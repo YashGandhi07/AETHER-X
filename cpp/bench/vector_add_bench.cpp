@@ -58,7 +58,7 @@ bool run_case(std::size_t n) {
 int main() {
     try {
         std::cout << std::format(
-            "AETHER X vector_add CPU benchmark (build: {}, samples: {}, warm-up: >= {} runs and "
+            "NORTHFLINT vector_add CPU benchmark (build: {}, samples: {}, warm-up: >= {} runs and "
             ">= {} ms, min sample: {} ms)\n",
             AETHER_BUILD_TYPE, kConfig.measured_runs, kConfig.warmup_runs, kConfig.min_warmup_ms,
             kConfig.min_sample_ms);

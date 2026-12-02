@@ -1,4 +1,4 @@
-# AETHER X backend
+# NORTHFLINT backend
 
 Python packages on top of the C++ engine in `cpp/`:
 
@@ -172,7 +172,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `benchmark_busy` | 429 | another benchmark is running (`Retry-After: 5`) |
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
-| `proxy_headers_not_accepted` | 400 | the request carried `Forwarded`, `X-Forwarded-*` or `X-Real-IP`; AETHER X is never run behind a proxy |
+| `proxy_headers_not_accepted` | 400 | the request carried `Forwarded`, `X-Forwarded-*` or `X-Real-IP`; NORTHFLINT is never run behind a proxy |
 | `telemetry_unavailable` | 503 | the telemetry collector failed as a whole (single unreadable metrics are returned as unavailable instead) |
 | `telemetry_busy` | 429 | another telemetry recording is running (`Retry-After: 5`) |
 | `device_id_unavailable` | 503 | this machine has no device id, so readings are not saved |
@@ -294,7 +294,7 @@ recorded `nvidia-smi` output. Linux paths have not been run.
 ### Trying the agent on a Windows PC
 
 The agent only talks to a server on the same computer, so a Windows PC can
-pair only with an AETHER X server running on that PC; it cannot reach the
+pair only with an NORTHFLINT server running on that PC; it cannot reach the
 Mac yet. Checking what the agent reads needs no server at all:
 
 ```powershell

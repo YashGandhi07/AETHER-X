@@ -1,6 +1,6 @@
 #pragma once
 
-// Minimal self-contained test harness shared by the AETHER X test executables.
+// Minimal self-contained test harness shared by the NORTHFLINT test executables.
 // Each executable is registered with CTest and exits non-zero on any failure.
 
 #include <cstddef>

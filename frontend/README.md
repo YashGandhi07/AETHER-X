@@ -1,4 +1,4 @@
-# AETHER X dashboard (`frontend/`)
+# NORTHFLINT dashboard (`frontend/`)
 
 Next.js 16 (App Router), React 19 and TypeScript 6. A local web dashboard for
 the FastAPI backend in `backend/`: live CPU and memory over Server-Sent Events,

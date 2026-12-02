@@ -1,4 +1,4 @@
-"""Bounded HTTP to the AETHER X server, standard library only.
+"""Bounded HTTP to the NORTHFLINT server, standard library only.
 
 * Every request has a timeout; responses larger than MAX_RESPONSE_BYTES are
   refused, so a misbehaving server cannot make the agent use much memory.

@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.20)
 
 project(AetherXEngine
     VERSION 0.1.0
-    DESCRIPTION "AETHER X C++ engine"
+    DESCRIPTION "NORTHFLINT C++ engine"
     LANGUAGES CXX
 )
 

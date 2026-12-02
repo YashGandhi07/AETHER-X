@@ -24,6 +24,16 @@ describe("AppShell", () => {
     expect(current.map((a) => a.getAttribute("href"))).toEqual(["/benchmarks", "/benchmarks"]); // desktop + mobile
   });
 
+  it("shows the NORTHFLINT brand", () => {
+    renderWithAuth(<AppShell><p>content</p></AppShell>);
+    const homes = screen.getAllByRole("link", { name: "NORTHFLINT dashboard home" }); // desktop + mobile
+    expect(homes.length).toBeGreaterThan(0);
+    for (const home of homes) {
+      expect(home).toHaveTextContent("NORTHFLINT");
+      expect(home).not.toHaveTextContent(/aether/i);
+    }
+  });
+
   it("offers a skip link as the first focusable element", async () => {
     renderWithAuth(<AppShell><p>content</p></AppShell>);
     await userEvent.tab();

@@ -66,7 +66,7 @@ export function ErrorState({ error, onRetry, title }: { error: ApiError; onRetry
       <h2>{heading}</h2>
       <p>
         {error.unreachable
-          ? `Could not connect to the AETHER X API at ${API_BASE_URL}. Start it from the repository root:`
+          ? `Could not connect to the NORTHFLINT API at ${API_BASE_URL}. Start it from the repository root:`
           : error.message}
       </p>
       {error.unreachable && <pre>{BACKEND_START_COMMAND}</pre>}

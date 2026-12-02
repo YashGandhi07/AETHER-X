@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Optional
 
 # Changing this key changes every device id; the version suffix allows that deliberately.
+# It predates the NORTHFLINT rename and is kept so device ids stay the same.
 _APP_KEY = b"aether-x/device-id/v1"
 _IOREG = "/usr/sbin/ioreg"
 _IOREG_TIMEOUT_S = 5.0

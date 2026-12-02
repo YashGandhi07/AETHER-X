@@ -1,14 +1,45 @@
-# AETHER X
+# NORTHFLINT
 
-AETHER X is an advanced AI/ML, GPU optimization, and software engineering project. It brings together model development, high-performance GPU and C++ systems work, and a production-style web stack in one repository.
+**Cross-Platform Computing & GPU Performance Platform**
 
-## Goals
+NORTHFLINT connects your own computers into one secure, owner-controlled
+platform. It measures and analyses their hardware and performance, manages
+paired devices, and is building toward secure remote connectivity and GPU
+and ML-guided optimization.
 
-- Build and train machine learning models end to end
+Everything runs locally today. The API, dashboard and agents listen on
+loopback only, and LAN and internet access are deliberately disabled.
+
+## What it does today
+
+- **Hardware monitoring:** live CPU and memory telemetry, recorded history, and
+  read-only NVIDIA GPU readings from the desktop agent.
+- **Performance analysis:** a C++20 benchmark engine, saved experiments in
+  PostgreSQL, and statistical comparison of two runs.
+- **Secure device management:** owner sign-in, owner-approved device pairing,
+  revocable device credentials and an audited action framework.
+- **Secure transport foundation:** HTTPS with a private CA, a local operator
+  token for command-line writes, and a LAN listener that is prepared but not
+  enabled.
+
+## Planned (not built yet)
+
+- Secure LAN and remote connectivity
+- Native iPhone application
+- Remote desktop and file access
+- Remote wake and power management
+- Game streaming
+- CUDA/Triton GPU optimization and ML-guided tuning
+
+The full list and its current status are under [Status](#status).
+
+## Engineering goals
+
+- Back every performance claim with reproducible benchmarks and automated tests
 - Write and tune GPU kernels (CUDA) and measure the speedups carefully
 - Engineer performance-critical systems in modern C++
-- Serve models and tools through a FastAPI backend and a React/Next.js frontend
-- Back every performance claim with reproducible benchmarks and automated tests
+- Serve tools through a FastAPI backend and a Next.js/React frontend
+- Treat security as a feature: local-only by default, nothing enabled implicitly
 
 ## Development environment
 
@@ -97,6 +128,9 @@ Implemented:
       0.0.0.0, public addresses and plain-HTTP LAN listeners and will not
       start a LAN listener yet; an owner PKI tool (private CA, 90-day server
       certificates, rotation); HSTS and Secure cookies over HTTPS.
+- [x] **Network security hardening** (Section 7D): a local operator token
+      (owner-only file) for command-line writes, rate limits that count an
+      IPv6 /64 as one client, and a passphrase-encrypted CA key.
 - [x] **CI** (`.github/workflows/ci.yml`): frontend lint, types, unit, build
       and browser tests; C++ build and tests and the full Python suite on macOS,
       including the database tests against a throwaway PostgreSQL 18 cluster;
@@ -119,3 +153,19 @@ Pending:
 
 Not started yet: `gpu/`, `ml/` and `infra/` are placeholders. `docs/`
 holds the project handoff (`docs/HANDOFF.md`).
+
+## Naming and compatibility
+
+NORTHFLINT was previously called AETHER X. The rename covers everything
+people see. Internal identifiers keep their old names, because stored
+credentials, existing installations, scripts and CI depend on them:
+
+- Python packages: `aether_api`, `aether_agent`, `aether_bench`, `aether_telemetry`
+- C++ namespace and binaries: `aether::`, `aether_*`
+- `AETHER_*` environment variables and the `X-AETHER-Local-Token` header
+- Storage: `~/.aether-x/`, the agent folders `AETHER X Agent` (macOS and
+  Windows) and `aether-x-agent` (Linux), and the `aether_x_*` databases and role
+
+Renaming any of these needs a migration.
+[`backend/tests/test_rebrand_compatibility.py`](backend/tests/test_rebrand_compatibility.py)
+pins them.

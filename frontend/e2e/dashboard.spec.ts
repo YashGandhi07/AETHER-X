@@ -6,6 +6,7 @@ import { fakeBackend } from "./backend";
 test("dashboard shows streamed readings and a live chart", async ({ page }) => {
   await fakeBackend(page);
   await page.goto("/");
+  await expect(page).toHaveTitle("Dashboard · NORTHFLINT");
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await expect(page.getByRole("region", { name: "CPU usage" })).toContainText("20.0 %");
   await expect(page.getByRole("region", { name: "Logical CPUs" })).toContainText("8");
@@ -95,6 +96,7 @@ test("no page scrolls sideways", async ({ page }) => {
 test("owner signs in, sees registered devices and creates a pairing code", async ({ page, isMobile }) => {
   await fakeBackend(page);
   await page.goto("/devices");
+  await expect(page).toHaveTitle("Devices · NORTHFLINT");
   await expect(page.getByRole("heading", { name: "Sign in to manage devices" })).toBeVisible();
   await page.getByRole("main").getByRole("link", { name: "Sign in" }).click();
   await expect(page).toHaveURL("/login?next=/devices");

@@ -71,7 +71,7 @@ class InstanceLock:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             handle.close()
-            raise AlreadyRunningError("Another AETHER X agent is already running for this folder.") from None
+            raise AlreadyRunningError("Another NORTHFLINT agent is already running for this folder.") from None
         self._handle = handle
         return self
 
@@ -136,7 +136,7 @@ class Agent:
         """Exchanges the owner's pairing code for a (pending) credential and saves it."""
         self.store.ensure_dir()
         if self.store.exists():
-            raise AgentError("This computer already has an AETHER X identity. Run 'forget' first "
+            raise AgentError("This computer already has an NORTHFLINT identity. Run 'forget' first "
                              "(and revoke the old device on the Devices page).")
         code = "".join(pairing_code.split()).upper()
         if not 12 <= len(code.replace("-", "")) <= 32:

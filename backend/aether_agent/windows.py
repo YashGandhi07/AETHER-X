@@ -22,7 +22,8 @@ from ctypes import wintypes
 from typing import Any, Optional
 
 # Binds the ciphertext to this application: other software running as the
-# same user cannot decrypt it with a plain CryptUnprotectData call.
+# same user cannot decrypt it with a plain CryptUnprotectData call. Kept from
+# before the NORTHFLINT rename: changing it would make stored credentials unreadable.
 _ENTROPY = b"AETHER X agent credential v1"
 _CRYPTPROTECT_UI_FORBIDDEN = 0x1
 

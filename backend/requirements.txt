@@ -1,4 +1,4 @@
-# Runtime dependencies for the AETHER X API, fully pinned (direct + transitive)
+# Runtime dependencies for the NORTHFLINT API, fully pinned (direct + transitive)
 # for reproducible installs. Direct dependencies: fastapi, uvicorn, SQLAlchemy,
 # alembic (schema migrations), psycopg[binary] (psycopg-binary bundles libpq, so no system PostgreSQL client
 # library is needed), psutil (hardware telemetry; no dependencies of its own),

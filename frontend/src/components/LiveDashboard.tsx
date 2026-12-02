@@ -126,7 +126,7 @@ export function LiveDashboard() {
     <>
       <PageHeader
         title="Dashboard"
-        description="This machine's CPU and memory, live from the local AETHER X backend."
+        description="This machine's CPU and memory, live from the local NORTHFLINT backend."
         actions={
           <>
             <StreamIndicator state={state} />

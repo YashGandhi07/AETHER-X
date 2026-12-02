@@ -38,10 +38,10 @@ function NavList({ pathname, compact }: { pathname: string; compact?: boolean })
 
 function Brand() {
   return (
-    <Link href="/" className="brand" aria-label="AETHER X dashboard home">
-      <span className="brand-mark" aria-hidden="true">AX</span>
+    <Link href="/" className="brand" aria-label="NORTHFLINT dashboard home">
+      <span className="brand-mark" aria-hidden="true">NF</span>
       <span>
-        AETHER X
+        NORTHFLINT
         <small>Local control center</small>
       </span>
     </Link>

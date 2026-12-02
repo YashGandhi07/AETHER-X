@@ -70,7 +70,7 @@ bool run_case(std::size_t n) {
 int main() {
     try {
         std::cout << std::format(
-            "AETHER X matrix traversal benchmark: row sums of an n x n float matrix\n"
+            "NORTHFLINT matrix traversal benchmark: row sums of an n x n float matrix\n"
             "(build: {}, samples: {}, warm-up: >= {} runs and >= {} ms, min sample: {} ms)\n",
             AETHER_BUILD_TYPE, kConfig.measured_runs, kConfig.warmup_runs, kConfig.min_warmup_ms,
             kConfig.min_sample_ms);

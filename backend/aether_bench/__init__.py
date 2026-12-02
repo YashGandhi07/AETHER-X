@@ -1,4 +1,4 @@
-"""Python interface to the AETHER X C++ benchmark engine."""
+"""Python interface to the NORTHFLINT C++ benchmark engine."""
 
 from .errors import (
     BenchmarkError,

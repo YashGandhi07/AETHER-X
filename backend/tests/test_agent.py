@@ -288,7 +288,7 @@ def test_claim_saves_a_pending_identity(tmp_path: Path) -> None:
 
 def test_a_paired_computer_cannot_register_twice(tmp_path: Path) -> None:
     transport = FakeTransport()
-    with pytest.raises(AgentError, match="already has an AETHER X identity"):
+    with pytest.raises(AgentError, match="already has an NORTHFLINT identity"):
         _agent(tmp_path, transport).claim("ABCD-EFGH-JKMN")
     assert transport.requests == []
 
