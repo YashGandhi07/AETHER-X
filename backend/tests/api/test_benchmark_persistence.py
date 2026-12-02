@@ -43,6 +43,7 @@ from aether_bench import (
 
 from ..fixtures import synthetic_record, synthetic_report
 from .conftest import CountingFetch
+from .local_token_support import operator_client
 
 RUN_URL = "/api/v1/benchmarks/run"
 HISTORY_URL = "/api/v1/benchmarks"
@@ -91,7 +92,7 @@ def _client(database: Database, fetch: CountingFetch, engine: SyntheticEngine,
     store = BenchmarkStore(database)
     app = create_app(Settings(log_level="DEBUG"), SystemInfoProvider(fetch),
                      BenchmarkService(engine, store), database=database, benchmark_store=store)
-    return TestClient(app, raise_server_exceptions=False, client=(host, 50000))
+    return operator_client(app, host, raise_server_exceptions=False)
 
 
 @pytest.fixture
@@ -379,6 +380,6 @@ def test_reads_work_when_execution_is_disabled(clean_test_db: Database, fetch: C
     store = BenchmarkStore(clean_test_db)
     app = create_app(Settings(benchmarks_enabled=False), SystemInfoProvider(fetch),
                      BenchmarkService(engine, store), database=clean_test_db, benchmark_store=store)
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with operator_client(app) as client:
         assert client.post(RUN_URL, json=REQUEST).status_code == 403
         assert client.get(HISTORY_URL).status_code == 200

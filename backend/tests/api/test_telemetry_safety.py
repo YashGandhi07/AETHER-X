@@ -23,6 +23,7 @@ from aether_api.telemetry import TelemetryService, TelemetryStoppedError
 from aether_api.telemetry_stream import TelemetryBroadcaster, TelemetryStreamClosedError
 
 from .conftest import CountingFetch
+from .local_token_support import operator_client
 from .test_telemetry_reliability import ScriptedCollector, _in_thread
 from .test_telemetry_stream import (
     STATUS,
@@ -120,7 +121,7 @@ def test_stop_over_http_interrupts_recording_and_refuses_sampling(fetch: Countin
     store = CountingStore()
     app = create_app(Settings(), SystemInfoProvider(fetch), telemetry_service=TelemetryService(collector),
                      telemetry_store=store)  # type: ignore[arg-type]
-    with TestClient(app, raise_server_exceptions=False, client=("127.0.0.1", 50000)) as client:
+    with operator_client(app, raise_server_exceptions=False) as client:
         thread, outcome = _in_thread(
             lambda: client.post("/api/v1/telemetry/samples", json={"count": 3, "interval_s": 5}))
         time.sleep(0.3)

@@ -17,12 +17,13 @@ import time
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
-from . import __version__
+from . import __version__, local_token
 from .actions import ActionService
 from .auth import AuthService
 from .benchmarks import BenchmarkService
@@ -42,6 +43,7 @@ from .telemetry_store import TelemetryStore
 from .telemetry_stream import TelemetryBroadcaster
 
 access_log = logging.getLogger("aether.api.access")
+logger = logging.getLogger("aether.api")
 
 # Accept a caller's request id only if it is short and plain, so it cannot
 # inject content into logs or headers; otherwise generate one.
@@ -104,6 +106,9 @@ def create_app(settings: Optional[Settings] = None,
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+        if settings.local_token_file:      # fail closed: an unsafe token file stops startup
+            app.state.local_token = local_token.load_or_create(Path(settings.local_token_file))
+            logger.info("command-line writes need the token in %s", settings.local_token_file)
         restore_signals = _end_streams_on_exit_signal(broadcaster)
         try:
             yield

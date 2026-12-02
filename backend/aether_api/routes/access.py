@@ -19,11 +19,12 @@ Trust boundaries:
   cookie, plus the CSRF token for writes, whatever the client.
 * Device endpoints need a device credential (``Authorization: Bearer``) and
   refuse browsers: device agents are programs, never web pages.
-* Command-line clients on this machine (no Origin) keep using the existing
-  local endpoints (benchmarks, telemetry stop/resume/recording) without a
-  session: a local process running as the user already has the user's
-  power over this machine. The emergency stop in particular must never
-  depend on being able to sign in.
+* Command-line clients on this machine (no Origin) may read the local
+  endpoints freely, but every write (running a benchmark, recording or
+  resuming telemetry) needs the local operator token (``local_token``):
+  loopback alone admits other user accounts on this computer too. The one
+  exception is ``TOKEN_EXEMPT``, the emergency stop, which must never depend
+  on credentials.
 """
 
 from __future__ import annotations
@@ -32,12 +33,17 @@ from typing import Callable, Optional
 
 from fastapi import Request
 
+from .. import local_token
 from ..auth import CSRF_HEADER, SESSION_COOKIE, AuthService, SessionInfo, csrf_matches
 from ..devices import DeviceAuthenticationError, DevicePrincipal, DeviceService
 from ..errors import AccessDeniedError, AuthenticationRequiredError
 from ..network import is_loopback
 
 _READ_METHODS = frozenset({"GET", "HEAD"})
+
+# Command-line writes that need no local token: only actions that make the
+# system do less. Checked against the real route table by the tests.
+TOKEN_EXEMPT = frozenset({("POST", "/api/v1/telemetry/stop")})
 
 
 def client_host(request: Request) -> str:
@@ -59,9 +65,18 @@ def require_local_origin(request: Request) -> None:
 
 def require_local_access(request: Request) -> None:
     """The existing local endpoints: reads for anyone on this machine; writes
-    from a browser only with the owner's session and CSRF token."""
+    from a browser need the owner's session and CSRF token, and writes from
+    a command-line client need the local operator token."""
     require_local_origin(request)
-    if request.method in _READ_METHODS or not is_browser(request):
+    if request.method in _READ_METHODS:
+        return
+    if not is_browser(request):
+        if (request.method, request.url.path) in TOKEN_EXEMPT:
+            return
+        expected = getattr(request.app.state, "local_token", None)
+        if not local_token.matches(expected, request.headers.get(local_token.HEADER)):
+            raise AccessDeniedError("local_token_required",
+                                    f"Send the local operator token in the {local_token.HEADER} header.")
         return
     if current_session(request) is None:
         raise AccessDeniedError("browser_write_not_allowed", "Sign in to change anything from a browser.")

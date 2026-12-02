@@ -22,6 +22,8 @@ from aether_api.db_models import BenchmarkRun, Experiment, RunStatus, TimingSamp
 from aether_api.main import create_app
 from aether_bench import ExecutableNotFoundError, resolve_executable
 
+from .local_token_support import operator_client
+
 
 def _engine_built() -> bool:
     try:
@@ -61,8 +63,7 @@ def test_real_benchmark_is_saved_exactly_and_retrievable(clean_test_db: Database
     the stored rows and the GET response against the POST response."""
     request = {"workload": "vector_add_parallel", "size": 65536, "threads": 2,
                "warmup_runs": 1, "measured_runs": 5}
-    with TestClient(create_app(Settings(), database=clean_test_db),
-                    client=("127.0.0.1", 50000)) as client:
+    with operator_client(create_app(Settings(), database=clean_test_db)) as client:
         response = client.post("/api/v1/benchmarks/run", json=request)
         assert response.status_code == 200, response.text
         body = response.json()

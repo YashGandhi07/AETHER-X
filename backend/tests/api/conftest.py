@@ -33,6 +33,7 @@ from aether_bench import (
 )
 
 from ..fixtures import synthetic_record, synthetic_report
+from .local_token_support import operator_client
 
 
 def synthetic_system_report() -> SystemReport:
@@ -143,7 +144,7 @@ def local_client(settings: Settings, fetch: CountingFetch, fake_run: FakeBenchma
                  store: RecordingStore) -> Iterator[TestClient]:
     """A client whose requests come from 127.0.0.1, like a local developer."""
     app = create_app(settings, SystemInfoProvider(fetch), BenchmarkService(fake_run, store))  # type: ignore[arg-type]
-    with TestClient(app, raise_server_exceptions=False, client=("127.0.0.1", 50000)) as test_client:
+    with operator_client(app, raise_server_exceptions=False) as test_client:
         yield test_client
 
 
@@ -157,5 +158,5 @@ def client(settings: Settings, fetch: CountingFetch, fake_run: FakeBenchmarkRun,
            store: RecordingStore) -> Iterator[TestClient]:
     """Default TestClient: its client host is 'testclient', i.e. NOT loopback."""
     app = create_app(settings, SystemInfoProvider(fetch), BenchmarkService(fake_run, store))  # type: ignore[arg-type]
-    with TestClient(app, raise_server_exceptions=False) as test_client:
+    with operator_client(app, "testclient", raise_server_exceptions=False) as test_client:
         yield test_client

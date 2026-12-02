@@ -32,6 +32,7 @@ from aether_telemetry import DEFAULT_CPU_SAMPLE_S, Metric, TelemetrySnapshot, co
 
 from ..fixtures import synthetic_snapshot
 from .conftest import CountingFetch
+from .local_token_support import operator_client
 
 
 class ScriptedCollector:
@@ -234,7 +235,7 @@ def test_write_limit_over_http(clean_test_db: Database, fetch: CountingFetch) ->
     app = create_app(Settings(), SystemInfoProvider(fetch), database=clean_test_db,
                      telemetry_service=TelemetryService(ScriptedCollector()),
                      telemetry_store=TelemetryStore(clean_test_db, max_samples_per_hour=2))
-    with TestClient(app, client=("127.0.0.1", 50000)) as client:
+    with operator_client(app) as client:
         assert client.post("/api/v1/telemetry/samples", json={"count": 2, "interval_s": 0}).status_code == 201
         limited = client.post("/api/v1/telemetry/samples", json={"count": 1})
         history = client.get("/api/v1/telemetry/history").json()

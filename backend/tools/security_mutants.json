@@ -496,5 +496,35 @@
       "-k",
       "secure_over_https"
     ]
+  },
+  {
+    "id": "local-token-check",
+    "breaks": "command-line writes need the local operator token",
+    "file": "aether_api/routes/access.py",
+    "find": "if not local_token.matches(expected, request.headers.get(local_token.HEADER)):",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_local_token.py"
+    ]
+  },
+  {
+    "id": "local-token-exempt-list",
+    "breaks": "only the emergency stop is exempt from the local token",
+    "file": "aether_api/routes/access.py",
+    "find": "TOKEN_EXEMPT = frozenset({(\"POST\", \"/api/v1/telemetry/stop\")})",
+    "replace": "TOKEN_EXEMPT = frozenset({(\"POST\", \"/api/v1/telemetry/stop\"), (\"POST\", \"/api/v1/telemetry/resume\")})",
+    "tests": [
+      "tests/api/test_local_token.py"
+    ]
+  },
+  {
+    "id": "local-token-file-mode",
+    "breaks": "a token file readable by other users stops the server",
+    "file": "aether_api/local_token.py",
+    "find": "if stat.S_IMODE(info.st_mode) & forbidden:",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_local_token.py"
+    ]
   }
 ]
