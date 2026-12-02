@@ -299,11 +299,18 @@ certificate match and the passphrase length.
   under "Still required before any LAN exposure" are not done.
 * **The PKI tool is a single-owner tool, not production PKI.** Since 7D the
   CA key is encrypted with the owner's passphrase. A weak passphrase plus a
-  stolen `ca.key` can still be brute-forced offline. The server key stays
-  unencrypted (0600), because the server loads it unattended; it is
-  short-lived and replaceable. There is no hardware-backed key, CRL or OCSP.
+  stolen `ca.key` can still be brute-forced offline. There is no
+  hardware-backed key, CRL or OCSP.
   The only revocation is a new CA and pairing every device again. Keep the
   CA folder offline or on removable storage, never on a synced drive.
+* **The TLS server key is not encrypted.** `server.key` is stored as plain
+  PKCS#8, protected only by file permissions (0600 in a 0700 folder; the
+  listener refuses a key others can read). The server must load it
+  unattended at startup, and keeping a passphrase next to it would add
+  nothing. Anyone who can read files as the owner can copy it and pose as
+  the server until the certificate expires (90 days by default) or is
+  rotated. Rotate with `issue-server --replace` if in doubt. Agents keep
+  working, because they trust the CA.
 * **Rate limits under NAT.** Limits key on the socket address (an IPv6
   /64 counts as one client). Devices sharing one address share its limit,
   so one guessing device can also block its neighbours for the window. The
