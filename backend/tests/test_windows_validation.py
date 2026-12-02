@@ -92,6 +92,22 @@ def test_store_python_is_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
     assert tool.check_python()["status"] == "fail"
 
 
+def test_a_venv_made_from_store_python_is_flagged_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The procedure uses a venv: its own python.exe hides where the base interpreter lives.
+    monkeypatch.setattr(tool.sys, "executable", r"C:\northflint\backend\.venv\Scripts\python.exe")
+    monkeypatch.setattr(tool.sys, "base_prefix",
+                        r"C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.14_3.14.10.0_x64__q")
+    assert tool.check_python()["status"] == "fail"
+
+
+def test_python_from_python_org_is_not_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tool.sys, "executable", r"C:\northflint\backend\.venv\Scripts\python.exe")
+    monkeypatch.setattr(tool.sys, "base_prefix", r"C:\Users\x\AppData\Local\Programs\Python\Python314")
+    monkeypatch.setattr(tool.sys, "_base_executable",
+                        r"C:\Users\x\AppData\Local\Programs\Python\Python314\python.exe", raising=False)
+    assert tool.check_python()["status"] == "info"
+
+
 @windows_only
 def test_on_windows_dpapi_and_the_lock_are_checked_for_real() -> None:
     checks = _by_id(tool.run())

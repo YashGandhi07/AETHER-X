@@ -59,7 +59,9 @@ def _timed(read: Callable[[], Any]) -> tuple[Any, float]:
 
 
 def check_python() -> Check:
-    store_python = "WindowsApps" in sys.executable
+    # A venv made from the Store Python has its own python.exe, so check where its base lives too.
+    places = (sys.executable, sys.base_prefix, getattr(sys, "_base_executable", "") or "")
+    store_python = any("WindowsApps" in place or "PythonSoftwareFoundation.Python" in place for place in places)
     return _check("python", "fail" if store_python else "info",
                   "Microsoft Store Python redirects %LOCALAPPDATA%; use Python from python.org"
                   if store_python else "interpreter recorded",
