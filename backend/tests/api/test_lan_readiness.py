@@ -143,6 +143,88 @@ def test_pki_refuses_a_folder_inside_a_git_repository(tmp_path: Path) -> None:
         pki.create_ca(tmp_path / "repo" / "pki")
 
 
+def test_pki_writes_where_it_checked_when_given_a_tilde_path(tmp_path: Path,
+                                                            monkeypatch: pytest.MonkeyPatch) -> None:
+    # A quoted "~/pki" reaches the tool unexpanded: the keys must go to the
+    # folder that passed the Git check, never to a literal "./~/pki".
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.chdir(tmp_path)
+    assert pki.create_ca(Path("~/pki")) == (home / "pki" / "ca.crt").resolve()
+    pki.issue_server(Path("~/pki"), [LAN_IP])
+    assert (home / "pki" / "server.key").exists()
+    assert not (tmp_path / "~").exists()
+
+
+needs_symlinks = pytest.mark.skipif(os.name != "posix", reason="symlinks need extra privileges on Windows")
+
+
+@needs_symlinks
+def test_pki_refuses_a_repository_reached_through_a_symlink_or_dot_dot(tmp_path: Path) -> None:
+    (tmp_path / "repo" / ".git").mkdir(parents=True)
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "repo")
+    for folder in (tmp_path / "link" / "pki", tmp_path / "outside" / ".." / "repo" / "pki"):
+        with pytest.raises(pki.PkiError, match="Git repository"):
+            pki.create_ca(folder)
+    assert not (tmp_path / "repo" / "pki").exists()
+
+
+def test_pki_relative_folder_resolves_against_the_working_directory(tmp_path: Path,
+                                                                    monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert pki.create_ca(Path("keys") / ".." / "pki") == (tmp_path / "pki" / "ca.crt").resolve()
+    assert (tmp_path / "pki" / "ca.key").exists() and not (tmp_path / "keys").exists()
+
+
+def test_pki_refuses_a_file_or_an_unwritable_folder(tmp_path: Path) -> None:
+    (tmp_path / "plain").write_text("not a folder")
+    with pytest.raises(pki.PkiError, match="not a folder"):
+        pki.create_ca(tmp_path / "plain")
+    if os.name != "posix" or os.geteuid() == 0:
+        return                                              # root ignores folder permissions
+    locked = tmp_path / "locked"
+    locked.mkdir(mode=0o500)
+    try:
+        with pytest.raises(pki.PkiError, match="Cannot use"):
+            pki.create_ca(locked / "pki")
+        assert pki.main(["create-ca", str(locked / "pki")]) == 2      # an error message, not a traceback
+    finally:
+        locked.chmod(0o700)
+
+
+@needs_symlinks
+def test_pki_never_writes_through_a_symlinked_key_file(ca_folder: Path, tmp_path: Path) -> None:
+    target = tmp_path / "elsewhere.key"
+    (ca_folder / "server.key").symlink_to(target)           # dangling: exists() alone would miss it
+    with pytest.raises(pki.PkiError, match="already exists"):
+        pki.issue_server(ca_folder, [LAN_IP])
+    assert not target.exists() and not (ca_folder / "server.crt").exists()
+    pki.issue_server(ca_folder, [LAN_IP], replace=True)     # rotation replaces the link itself
+    assert not target.exists() and not (ca_folder / "server.key").is_symlink()
+
+
+def test_pki_checks_both_server_files_before_writing_either(ca_folder: Path) -> None:
+    (ca_folder / "server.crt").write_text("an earlier certificate")
+    with pytest.raises(pki.PkiError, match="already exists"):
+        pki.issue_server(ca_folder, [LAN_IP])
+    assert not (ca_folder / "server.key").exists()
+    assert (ca_folder / "server.crt").read_text() == "an earlier certificate"
+
+
+def test_pki_file_modes_and_no_temporary_files_left(ca_folder: Path) -> None:
+    pki.issue_server(ca_folder, [LAN_IP])
+    pki.issue_server(ca_folder, [LAN_IP], replace=True)
+    assert sorted(p.name for p in ca_folder.iterdir()) == ["ca.crt", "ca.key", "server.crt", "server.key"]
+    if os.name == "posix":
+        for key in ("ca.key", "server.key"):
+            assert stat.S_IMODE((ca_folder / key).stat().st_mode) == 0o600
+        for cert in ("ca.crt", "server.crt"):
+            assert stat.S_IMODE((ca_folder / cert).stat().st_mode) & 0o022 == 0     # nobody else may change it
+
+
 def test_rotation_keeps_the_ca_that_agents_pinned(ca_folder: Path) -> None:
     pinned = ca_fingerprint(ca_folder / "ca.crt")
     first = pki.issue_server(ca_folder, [LAN_IP]).read_bytes()

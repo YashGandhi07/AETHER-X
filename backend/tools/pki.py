@@ -24,6 +24,7 @@ import datetime as dt
 import hashlib
 import ipaddress
 import os
+import secrets
 import sys
 from pathlib import Path
 from typing import Optional, Sequence
@@ -46,30 +47,46 @@ def _now() -> dt.datetime:
     return dt.datetime.now(dt.timezone.utc)
 
 
-def _prepare_folder(folder: Path) -> None:
+def _prepare_folder(folder: Path) -> Path:
+    """The folder actually used, checked and created owner-only.
+
+    ``~`` is expanded and symlinks and ``..`` resolved first, so the Git check
+    sees the real location and every file is written exactly there."""
     resolved = folder.expanduser().resolve()
     for parent in (resolved, *resolved.parents):
         if (parent / ".git").exists():
             raise PkiError(f"{folder} is inside a Git repository ({parent}); keep keys outside it.")
-    resolved.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if os.name == "posix":
-        os.chmod(resolved, 0o700)
+    if resolved.exists() and not resolved.is_dir():
+        raise PkiError(f"{folder} is not a folder.")
+    try:
+        resolved.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if os.name == "posix":
+            os.chmod(resolved, 0o700)
+    except OSError as exc:
+        raise PkiError(f"Cannot use {folder}: {exc.strerror}.") from None
+    return resolved
 
 
-def _write_private(path: Path, data: bytes, replace: bool) -> None:
-    if path.exists() and not replace:
-        raise PkiError(f"{path} already exists; nothing was overwritten.")
-    temp = path.with_suffix(path.suffix + ".tmp")
-    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-    os.replace(temp, path)
+def _refuse_existing(*paths: Path) -> None:
+    # lexists: a dangling symlink counts too, so nothing is ever written through one.
+    for path in paths:
+        if os.path.lexists(path):
+            raise PkiError(f"{path} already exists; nothing was overwritten.")
 
 
-def _write_public(path: Path, data: bytes, replace: bool) -> None:
-    if path.exists() and not replace:
-        raise PkiError(f"{path} already exists; nothing was overwritten.")
-    path.write_bytes(data)
+def _write(path: Path, data: bytes, mode: int) -> None:
+    """Write via a new temporary file in the same folder, then rename over
+    ``path``: never through a symlink, never a partly written file."""
+    temp = path.with_name(f".{path.name}.{secrets.token_hex(8)}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    try:
+        fd = os.open(temp, flags, mode)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+        os.replace(temp, path)
+    except OSError as exc:
+        temp.unlink(missing_ok=True)
+        raise PkiError(f"Cannot write {path}: {exc.strerror}.") from None
 
 
 def _key_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
@@ -82,8 +99,8 @@ def fingerprint(cert: x509.Certificate) -> str:
 
 
 def create_ca(folder: Path, name: str = "AETHER X private CA") -> Path:
-    _prepare_folder(folder)
-    if (folder / "ca.key").exists() or (folder / "ca.crt").exists():
+    folder = _prepare_folder(folder)
+    if any(os.path.lexists(folder / name) for name in ("ca.key", "ca.crt")):
         raise PkiError(f"{folder} already holds a CA; nothing was overwritten.")
     key = ec.generate_private_key(ec.SECP256R1())
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
@@ -96,8 +113,8 @@ def create_ca(folder: Path, name: str = "AETHER X private CA") -> Path:
                                          data_encipherment=False, key_agreement=False, key_cert_sign=True,
                                          crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
             .sign(key, hashes.SHA256()))
-    _write_private(folder / "ca.key", _key_pem(key), replace=False)
-    _write_public(folder / "ca.crt", cert.public_bytes(serialization.Encoding.PEM), replace=False)
+    _write(folder / "ca.key", _key_pem(key), 0o600)
+    _write(folder / "ca.crt", cert.public_bytes(serialization.Encoding.PEM), 0o644)
     return folder / "ca.crt"
 
 
@@ -113,7 +130,9 @@ def issue_server(folder: Path, ips: Sequence[str], dns: Sequence[str] = (), days
         raise PkiError(str(exc)) from None
     if any(a.is_unspecified or a.is_multicast for a in addresses):
         raise PkiError("0.0.0.0, :: and multicast addresses cannot name a server.")
-    _prepare_folder(folder)
+    folder = _prepare_folder(folder)
+    if not replace:
+        _refuse_existing(folder / "server.key", folder / "server.crt")    # both checked before either is written
     try:
         ca_key = serialization.load_pem_private_key((folder / "ca.key").read_bytes(), password=None)
         ca_cert = x509.load_pem_x509_certificate((folder / "ca.crt").read_bytes())
@@ -133,8 +152,8 @@ def issue_server(folder: Path, ips: Sequence[str], dns: Sequence[str] = (), days
             .add_extension(x509.SubjectAlternativeName(names), critical=False)
             .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
             .sign(ca_key, hashes.SHA256()))
-    _write_private(folder / "server.key", _key_pem(key), replace)
-    _write_public(folder / "server.crt", cert.public_bytes(serialization.Encoding.PEM), replace)
+    _write(folder / "server.key", _key_pem(key), 0o600)
+    _write(folder / "server.crt", cert.public_bytes(serialization.Encoding.PEM), 0o644)
     return folder / "server.crt"
 
 
