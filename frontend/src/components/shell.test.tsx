@@ -61,6 +61,10 @@ describe("Settings", () => {
     expect(await screen.findByText("1 of 4")).toBeInTheDocument();
     expect(screen.getByText("http://127.0.0.1:8000")).toBeInTheDocument();
     expect(screen.getByText(/telemetry\/stop/)).toBeInTheDocument();
+    // Resuming from a terminal needs the local operator token (Section 7D); stopping does not.
+    const commands = screen.getByText(/telemetry\/stop/).textContent ?? "";
+    expect(commands).toMatch(/telemetry\/resume -H "X-AETHER-Local-Token: \$\(cat ~\/\.aether-x\/local-api-token\)"/);
+    expect(commands).not.toMatch(/telemetry\/stop -H/);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Refresh"]);
     expect(screen.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/login");
   });

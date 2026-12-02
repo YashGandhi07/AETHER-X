@@ -35,6 +35,7 @@ from aether_telemetry import DEFAULT_CPU_SAMPLE_S, Metric, TelemetrySnapshot, co
 from ..db_support import alembic_config
 from ..fixtures import FIXTURE_DEVICE_ID, GIB, synthetic_snapshot
 from .conftest import CountingFetch
+from .local_token_support import operator_client
 
 RECORD_URL = "/api/v1/telemetry/samples"
 HISTORY_URL = "/api/v1/telemetry/history"
@@ -74,7 +75,7 @@ def _client(database: Database, fetch: CountingFetch, collector: Any,
     app = create_app(Settings(log_level="DEBUG"), SystemInfoProvider(fetch), database=database,
                      telemetry_service=TelemetryService(collector),
                      telemetry_store=TelemetryStore(database))
-    return TestClient(app, raise_server_exceptions=False, client=(host, 50000))
+    return operator_client(app, host, raise_server_exceptions=False)
 
 
 @pytest.fixture

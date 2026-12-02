@@ -5,22 +5,28 @@
     python -m tools.pki issue-server ~/aether-pki --ip 192.168.1.20 --replace     # rotation
     python -m tools.pki inspect ~/aether-pki/server.crt
 
-The CA key signs server certificates and nothing else; keep its folder
-offline or at least outside the repository (the tool refuses a folder
-inside a Git repository). Agents get only ``ca.crt`` and check its
+The CA key signs server certificates and nothing else. It is encrypted with
+a passphrase (PKCS#8, the ``cryptography`` library's best available
+encryption) asked for at the terminal, or read from AETHER_PKI_PASSPHRASE
+for scripted use. Keep its folder offline or at least outside the repository
+(the tool refuses a folder inside a Git repository). A lost passphrase
+cannot be recovered: create a new CA and pair every device again. Agents get only ``ca.crt`` and check its
 fingerprint, printed by ``create-ca`` and ``inspect``, when pairing.
 
 Server certificates last at most 397 days (90 by default) and can be
 replaced at any time with ``--replace``; agents keep working because they
 trust the CA, not the certificate. A new CA means pairing every device
 again, which is the revocation path if the CA key is ever in doubt.
-Private keys are written with mode 0600 in a 0700 folder.
+Private keys are written with mode 0600 in a 0700 folder. The server key
+stays unencrypted because the server must load it unattended at startup;
+it is short-lived and replaceable, unlike the CA key.
 """
 
 from __future__ import annotations
 
 import argparse
 import datetime as dt
+import getpass
 import hashlib
 import ipaddress
 import os
@@ -37,6 +43,8 @@ from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 CA_DAYS = 3 * 365
 DEFAULT_SERVER_DAYS = 90
 MAX_SERVER_DAYS = 397                 # the CA/Browser Forum ceiling
+MIN_PASSPHRASE_LENGTH = 12
+PASSPHRASE_ENV = "AETHER_PKI_PASSPHRASE"
 
 
 class PkiError(Exception):
@@ -89,16 +97,42 @@ def _write(path: Path, data: bytes, mode: int) -> None:
         raise PkiError(f"Cannot write {path}: {exc.strerror}.") from None
 
 
-def _key_pem(key: ec.EllipticCurvePrivateKey) -> bytes:
-    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
-                             serialization.NoEncryption())
+def _key_pem(key: ec.EllipticCurvePrivateKey, passphrase: Optional[bytes] = None) -> bytes:
+    encryption: serialization.KeySerializationEncryption = (
+        serialization.BestAvailableEncryption(passphrase) if passphrase else serialization.NoEncryption())
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, encryption)
+
+
+def _check_new_passphrase(passphrase: bytes) -> None:
+    if len(passphrase.strip()) < MIN_PASSPHRASE_LENGTH:
+        raise PkiError(f"The CA passphrase must have at least {MIN_PASSPHRASE_LENGTH} characters.")
+
+
+def _load_ca_key(folder: Path, passphrase: bytes) -> ec.EllipticCurvePrivateKey:
+    try:
+        data = (folder / "ca.key").read_bytes()
+    except FileNotFoundError:
+        raise PkiError(f"No CA in {folder}; run create-ca first.") from None
+    except OSError as exc:
+        raise PkiError(f"Cannot read {folder / 'ca.key'}: {exc.strerror}.") from None
+    if b"-----BEGIN PRIVATE KEY-----" in data or b"-----BEGIN EC PRIVATE KEY-----" in data:
+        raise PkiError("The CA key is not encrypted (made before Section 7D). Create a new CA "
+                       "with create-ca and pair every device again.")
+    try:
+        key = serialization.load_pem_private_key(data, password=passphrase or None)
+    except (TypeError, ValueError):       # wrong or empty passphrase, or not a usable key
+        raise PkiError("Wrong CA passphrase, or the CA key is damaged.") from None
+    if not isinstance(key, ec.EllipticCurvePrivateKey):
+        raise PkiError("The CA key is not an EC key made by this tool.")
+    return key
 
 
 def fingerprint(cert: x509.Certificate) -> str:
     return hashlib.sha256(cert.public_bytes(serialization.Encoding.DER)).hexdigest()
 
 
-def create_ca(folder: Path, name: str = "AETHER X private CA") -> Path:
+def create_ca(folder: Path, passphrase: bytes, name: str = "AETHER X private CA") -> Path:
+    _check_new_passphrase(passphrase)
     folder = _prepare_folder(folder)
     if any(os.path.lexists(folder / name) for name in ("ca.key", "ca.crt")):
         raise PkiError(f"{folder} already holds a CA; nothing was overwritten.")
@@ -113,13 +147,13 @@ def create_ca(folder: Path, name: str = "AETHER X private CA") -> Path:
                                          data_encipherment=False, key_agreement=False, key_cert_sign=True,
                                          crl_sign=True, encipher_only=False, decipher_only=False), critical=True)
             .sign(key, hashes.SHA256()))
-    _write(folder / "ca.key", _key_pem(key), 0o600)
+    _write(folder / "ca.key", _key_pem(key, passphrase), 0o600)
     _write(folder / "ca.crt", cert.public_bytes(serialization.Encoding.PEM), 0o644)
     return folder / "ca.crt"
 
 
-def issue_server(folder: Path, ips: Sequence[str], dns: Sequence[str] = (), days: int = DEFAULT_SERVER_DAYS,
-                 replace: bool = False) -> Path:
+def issue_server(folder: Path, ips: Sequence[str], passphrase: bytes, dns: Sequence[str] = (),
+                 days: int = DEFAULT_SERVER_DAYS, replace: bool = False) -> Path:
     if not 1 <= days <= MAX_SERVER_DAYS:
         raise PkiError(f"A server certificate may last 1-{MAX_SERVER_DAYS} days.")
     if not ips:
@@ -133,13 +167,13 @@ def issue_server(folder: Path, ips: Sequence[str], dns: Sequence[str] = (), days
     folder = _prepare_folder(folder)
     if not replace:
         _refuse_existing(folder / "server.key", folder / "server.crt")    # both checked before either is written
+    ca_key = _load_ca_key(folder, passphrase)
     try:
-        ca_key = serialization.load_pem_private_key((folder / "ca.key").read_bytes(), password=None)
         ca_cert = x509.load_pem_x509_certificate((folder / "ca.crt").read_bytes())
     except (OSError, ValueError):
-        raise PkiError(f"No usable CA in {folder}; run create-ca first.") from None
-    if not isinstance(ca_key, ec.EllipticCurvePrivateKey):
-        raise PkiError("The CA key is not an EC key made by this tool.")
+        raise PkiError(f"No usable CA certificate in {folder}; run create-ca first.") from None
+    if ca_cert.public_key() != ca_key.public_key():
+        raise PkiError(f"{folder / 'ca.crt'} does not belong to this CA key.")
     names: list[x509.GeneralName] = [x509.IPAddress(a) for a in addresses] + [x509.DNSName(d) for d in dns]
     key = ec.generate_private_key(ec.SECP256R1())
     cert = (x509.CertificateBuilder()
@@ -174,6 +208,18 @@ def describe(cert_file: Path) -> str:
             f"sha256 fingerprint: {fingerprint(cert)}")
 
 
+def _passphrase(confirm: bool) -> bytes:
+    """From AETHER_PKI_PASSPHRASE, else asked at the terminal (never echoed)."""
+    if (value := os.environ.get(PASSPHRASE_ENV)) is not None:
+        return value.encode()
+    if not sys.stdin.isatty():
+        raise PkiError(f"No terminal to ask for the CA passphrase; set {PASSPHRASE_ENV}.")
+    first = getpass.getpass("CA passphrase: ")
+    if confirm and getpass.getpass("Repeat the CA passphrase: ") != first:
+        raise PkiError("The passphrases do not match; nothing was created.")
+    return first.encode()
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m tools.pki", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -191,9 +237,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "create-ca":
-            print(describe(create_ca(args.folder)))
+            print(describe(create_ca(args.folder, _passphrase(confirm=True))))
         elif args.command == "issue-server":
-            print(describe(issue_server(args.folder, args.ip, args.dns, args.days, args.replace)))
+            print(describe(issue_server(args.folder, args.ip, _passphrase(confirm=False), args.dns,
+                                        args.days, args.replace)))
         else:
             print(describe(args.certificate))
     except PkiError as exc:

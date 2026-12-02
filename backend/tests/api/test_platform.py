@@ -106,7 +106,10 @@ def test_cors_only_allows_get_and_post(local_client: TestClient) -> None:
 
 
 def test_settings_defaults_and_environment() -> None:
-    assert Settings.from_environment({}) == Settings()
+    # The running server uses the default token file; programmatic Settings refuse CLI writes.
+    assert Settings.from_environment({}) == Settings(local_token_file="~/.aether-x/local-api-token")
+    assert Settings().local_token_file is None
+    assert Settings.from_environment({"AETHER_LOCAL_TOKEN_FILE": " "}).local_token_file is None
     custom = Settings.from_environment({
         "AETHER_CORS_ORIGINS": "https://app.example.com, http://localhost:5173",
         "AETHER_ENGINE_TIMEOUT_S": "5", "AETHER_LOG_LEVEL": "warning"})

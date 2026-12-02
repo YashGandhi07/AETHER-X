@@ -15,7 +15,9 @@ import { StreamIndicator } from "./StreamIndicator";
 import { UnlockChanges } from "./UnlockChanges";
 import { Badge, BACKEND_START_COMMAND, EmptyState, PageHeader } from "./ui";
 
-const RESUME_COMMAND = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume";
+// Resuming from a terminal needs the local operator token; stopping does not.
+const RESUME_COMMAND =
+  'curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume -H "X-AETHER-Local-Token: $(cat ~/.aether-x/local-api-token)"';
 
 function StatusMessage({ state, interval, error, signedIn }: {
   state: StreamState; interval: number | null; error: string | null; signedIn: boolean;

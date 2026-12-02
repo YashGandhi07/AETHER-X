@@ -21,6 +21,10 @@
                                only). Default 0, because local development is
                                plain http on 127.0.0.1; must be 1 whenever the
                                API is served over HTTPS.
+    AETHER_LOCAL_TOKEN_FILE    the local operator token that command-line
+                               writes must send (default
+                               ~/.aether-x/local-api-token, created at start;
+                               empty: refuse every command-line write)
 
 Invalid values fail fast with ConfigurationError instead of starting a
 misconfigured service.
@@ -32,8 +36,9 @@ import math
 import os
 import re
 from dataclasses import dataclass
-from typing import Mapping
+from typing import Mapping, Optional
 
+DEFAULT_LOCAL_TOKEN_FILE = "~/.aether-x/local-api-token"
 DEFAULT_CORS_ORIGINS = ("http://localhost:3000", "http://127.0.0.1:3000")
 MIN_TELEMETRY_INTERVAL_S = 1.0
 MAX_TELEMETRY_INTERVAL_S = 60.0
@@ -65,6 +70,9 @@ class Settings:
     session_idle_timeout_s: int = 7200
     session_max_age_s: int = 43200
     session_cookie_secure: bool = False
+    # None: no command-line client may write (programmatic Settings, tests).
+    # from_environment() uses the default file unless told otherwise.
+    local_token_file: Optional[str] = None
 
     def __post_init__(self) -> None:
         for origin in self.cors_origins:
@@ -149,4 +157,6 @@ class Settings:
             if flag not in {"1", "0", "true", "false"}:
                 raise ConfigurationError(f"AETHER_SESSION_COOKIE_SECURE must be 1/0/true/false, got {secure!r}")
             values["session_cookie_secure"] = flag in {"1", "true"}
+        token_file = environ.get("AETHER_LOCAL_TOKEN_FILE", DEFAULT_LOCAL_TOKEN_FILE).strip()
+        values["local_token_file"] = token_file or None
         return cls(**values)  # type: ignore[arg-type]

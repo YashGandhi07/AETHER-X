@@ -22,6 +22,7 @@ from aether_bench import (
 )
 
 from .conftest import CountingFetch, FakeBenchmarkRun, RecordingStore
+from .local_token_support import operator_client
 
 URL = "/api/v1/benchmarks/run"
 VALID = {"workload": "vector_add_parallel", "size": 4096, "threads": 2,
@@ -134,7 +135,7 @@ def test_remote_clients_are_refused(settings: Settings, fetch: CountingFetch,
 def test_loopback_clients_are_allowed(settings: Settings, fetch: CountingFetch,
                                       fake_run: FakeBenchmarkRun, host: str) -> None:
     app = create_app(settings, SystemInfoProvider(fetch), BenchmarkService(fake_run, RecordingStore()))  # type: ignore[arg-type]
-    with TestClient(app, client=(host, 50000)) as local:
+    with operator_client(app, host) as local:
         assert local.post(URL, json=VALID).status_code == 200
 
 
@@ -150,11 +151,11 @@ def test_foreign_browser_origin_refused(local_client: TestClient, fake_run: Fake
                                      {"Sec-Fetch-Site": "same-site"}])
 def test_browsers_cannot_run_benchmarks_even_from_the_dashboard(
         local_client: TestClient, fake_run: FakeBenchmarkRun, headers: dict[str, str]) -> None:
-    # No authentication yet: browsers may read, never start work.
+    # Without the owner's session and CSRF token, browsers may read, never start work.
     refused = local_client.post(URL, json=VALID, headers=headers)
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "browser_write_not_allowed"
     assert fake_run.specs == []
-    assert local_client.post(URL, json=VALID).status_code == 200  # e.g. curl
+    assert local_client.post(URL, json=VALID).status_code == 200  # e.g. curl with the local token
 
 
 def test_disabled_by_configuration(fetch: CountingFetch, fake_run: FakeBenchmarkRun) -> None:

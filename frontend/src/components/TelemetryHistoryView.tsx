@@ -67,7 +67,7 @@ export function TelemetryHistoryView() {
       {history.status === "success" && history.data.items.length === 0 && (
         <EmptyState title="No saved readings in this range">
           <p>Readings are saved only when you record them, for example:</p>
-          <pre>{`curl -X POST http://127.0.0.1:8000/api/v1/telemetry/samples \\\n     -H 'Content-Type: application/json' -d '{"count": 5, "interval_s": 2}'`}</pre>
+          <pre>{`curl -X POST http://127.0.0.1:8000/api/v1/telemetry/samples \\\n     -H "X-AETHER-Local-Token: $(cat ~/.aether-x/local-api-token)" \\\n     -H 'Content-Type: application/json' -d '{"count": 5, "interval_s": 2}'`}</pre>
         </EmptyState>
       )}
       {history.status === "success" && history.data.items.length > 0 && (

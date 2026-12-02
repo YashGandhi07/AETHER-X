@@ -46,6 +46,7 @@ from .config import Settings
 from .database import Database
 from .db_models import AuthSession, OwnerAccount
 from .errors import ServiceError
+from .network import rate_limit_key
 from .rate_limit import Limiter, PersistentLimiter, RateLimitedError, Rule
 
 logger = logging.getLogger("aether.api.auth")
@@ -70,7 +71,7 @@ OWNER_SCOPES = frozenset({
 
 
 def _login_rules(client: str) -> list[Rule]:
-    return [Rule(f"client:{client}", LOGIN_FAILURES_PER_CLIENT, LOGIN_WINDOW_S),
+    return [Rule(f"client:{rate_limit_key(client)}", LOGIN_FAILURES_PER_CLIENT, LOGIN_WINDOW_S),
             Rule("global", LOGIN_FAILURES_GLOBAL, LOGIN_WINDOW_S)]
 
 
@@ -226,7 +227,7 @@ class AuthService:
         if raise_after_commit:          # the denial's audit record is committed first
             raise InvalidCredentialsError()
         reservation.release()
-        self.limiter.forget("login", f"client:{client}")
+        self.limiter.forget("login", f"client:{rate_limit_key(client)}")
         return NewSession(token=token, csrf_token=csrf_token_for(token), info=info)
 
     def authenticate(self, token: Optional[str]) -> Optional[SessionInfo]:

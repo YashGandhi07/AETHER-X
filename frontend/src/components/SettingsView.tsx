@@ -13,7 +13,9 @@ import { Badge, ErrorState, LoadingState, PageHeader } from "./ui";
 import { UnlockChanges } from "./UnlockChanges";
 
 const STOP = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop";
-const RESUME = "curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume";
+// Resuming from a terminal needs the local operator token; stopping does not.
+const RESUME =
+  'curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume -H "X-AETHER-Local-Token: $(cat ~/.aether-x/local-api-token)"';
 
 /** The owner's session: when it ends, sign out, and sign out everywhere (after a confirmation). */
 function AccountCard() {

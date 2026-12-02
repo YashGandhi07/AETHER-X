@@ -496,5 +496,75 @@
       "-k",
       "secure_over_https"
     ]
+  },
+  {
+    "id": "local-token-check",
+    "breaks": "command-line writes need the local operator token",
+    "file": "aether_api/routes/access.py",
+    "find": "if not local_token.matches(expected, request.headers.get(local_token.HEADER)):",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_local_token.py"
+    ]
+  },
+  {
+    "id": "local-token-exempt-list",
+    "breaks": "only the emergency stop is exempt from the local token",
+    "file": "aether_api/routes/access.py",
+    "find": "TOKEN_EXEMPT = frozenset({(\"POST\", \"/api/v1/telemetry/stop\")})",
+    "replace": "TOKEN_EXEMPT = frozenset({(\"POST\", \"/api/v1/telemetry/stop\"), (\"POST\", \"/api/v1/telemetry/resume\")})",
+    "tests": [
+      "tests/api/test_local_token.py"
+    ]
+  },
+  {
+    "id": "local-token-file-mode",
+    "breaks": "a token file readable by other users stops the server",
+    "file": "aether_api/local_token.py",
+    "find": "if stat.S_IMODE(info.st_mode) & forbidden:",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_local_token.py"
+    ]
+  },
+  {
+    "id": "rate-limit-ipv6-64",
+    "breaks": "an IPv6 /64 counts as one client for rate limits",
+    "file": "aether_api/network.py",
+    "find": "return str(ipaddress.IPv6Network((address, 64), strict=False))",
+    "replace": "return str(address)",
+    "tests": [
+      "tests/api/test_rate_limit_identity.py"
+    ]
+  },
+  {
+    "id": "pki-ca-key-encrypted",
+    "breaks": "the CA key is encrypted with the owner's passphrase",
+    "file": "tools/pki.py",
+    "find": "_write(folder / \"ca.key\", _key_pem(key, passphrase), 0o600)",
+    "replace": "_write(folder / \"ca.key\", _key_pem(key), 0o600)",
+    "tests": [
+      "tests/api/test_pki_keys.py"
+    ]
+  },
+  {
+    "id": "pki-ca-cert-matches-key",
+    "breaks": "a swapped CA certificate is refused",
+    "file": "tools/pki.py",
+    "find": "if ca_cert.public_key() != ca_key.public_key():",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_pki_keys.py"
+    ]
+  },
+  {
+    "id": "pki-passphrase-length",
+    "breaks": "short CA passphrases are refused",
+    "file": "tools/pki.py",
+    "find": "if len(passphrase.strip()) < MIN_PASSPHRASE_LENGTH:",
+    "replace": "if False:",
+    "tests": [
+      "tests/api/test_pki_keys.py"
+    ]
   }
 ]
