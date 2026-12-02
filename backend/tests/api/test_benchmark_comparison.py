@@ -85,7 +85,7 @@ def test_invalid_parameters_are_422(client: TestClient, params: dict[str, str]) 
 def test_comparison_is_read_only_and_local_only(clean_test_db: Database, store: BenchmarkStore) -> None:
     baseline, candidate = _save(store, SLOW), _save(store, FAST)
     params = {"baseline": baseline, "candidate": candidate}
-    with _client(clean_test_db, store, host="192.168.2.19") as remote:
+    with _client(clean_test_db, store, host="192.0.2.19") as remote:
         assert remote.get(URL, params=params).status_code == 403
     with _client(clean_test_db, store) as local:
         assert local.post(URL, params=params).status_code == 405

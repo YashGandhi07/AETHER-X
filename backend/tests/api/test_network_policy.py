@@ -19,8 +19,8 @@ from aether_api.routes.access import require_device_client, require_local_origin
 
 from .account_support import Env, make_env
 
-REMOTE = ["192.168.2.19", "10.0.0.7", "172.16.0.1", "169.254.1.1", "8.8.8.8", "fe80::1", "2001:db8::1",
-          "::ffff:192.168.2.19", "testclient"]
+REMOTE = ["192.0.2.19", "10.0.0.7", "172.16.0.1", "169.254.1.1", "8.8.8.8", "fe80::1", "2001:db8::1",
+          "::ffff:192.0.2.19", "testclient"]
 LAN_IP = "192.168.77.20"
 
 
@@ -71,7 +71,7 @@ def test_policy_once_enabled_would_still_require_https_and_an_allowlisted_endpoi
     assert https.get("/api/v1/devices/self/heartbeat").status_code == 403       # wrong method
 
 
-@pytest.mark.parametrize("host", ["192.168.2.19", "8.8.8.8", "testclient"])
+@pytest.mark.parametrize("host", ["192.0.2.19", "8.8.8.8", "testclient"])
 def test_route_checks_refuse_remote_clients_on_their_own(host: str) -> None:
     """The second layer: each route's own check, which must keep refusing
     when the policy later lets agent traffic through."""

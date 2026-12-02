@@ -273,7 +273,7 @@ def test_https_requires_a_ca_and_http_rejects_one(stack: Stack, tmp_path: Path) 
     with pytest.raises(ConfigError, match="only used with an https"):
         AgentConfig(server_url="http://127.0.0.1:8000", state_dir=tmp_path, tls_ca_file=stack.ca.file)
     with pytest.raises(ConfigError, match="on this computer"):
-        AgentConfig(server_url="https://192.168.2.19:8443", state_dir=tmp_path, tls_ca_file=stack.ca.file)
+        AgentConfig(server_url="https://192.0.2.19:8443", state_dir=tmp_path, tls_ca_file=stack.ca.file)
     with pytest.raises(ValueError, match="needs a TLS context"):
         Transport("https://127.0.0.1:8443", 3)
 
