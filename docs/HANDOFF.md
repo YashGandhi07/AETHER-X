@@ -197,6 +197,10 @@ Implemented and verified in CI (on PR head `5fa7c0d`, run 46968722598):
   runner 36 passed, 4 skipped (real DPAPI and lock, no GPU); frontend 75
   unit and 25 browser tests; C++ 4/4. Every skip runs on another platform.
   The six agent security mutants were all detected.
+- Merged as `2438399` (normal merge, five commits kept). Post-merge CI on
+  `2438399` (run 46972135083) passed with the same counts: macOS 962
+  passed, 5 skipped; Linux 961 passed, 6 skipped; Windows runner 36 passed,
+  4 skipped; frontend 75 unit and 25 browser tests; C++ 4/4.
 
 Not yet done (pending, at the physical PC; nothing has been run there):
 - Part A of the procedure: tests on the PC, the validation tool's report,
