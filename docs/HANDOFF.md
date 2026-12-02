@@ -1,13 +1,30 @@
-# AETHER X — Project Handoff
+# NORTHFLINT — Project Handoff
 
 Concise, factual state for the next Claude Code session. Update at major
 milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `cf1a291` (PR #17, handoff after the PR #16 merge), synced with GitHub.
-- `feature/network-hardening` (Section 7D): pushed, PR open into `main`, not
-  merged. Merging needs the owner's separate approval.
+- `main` at `635c977` (PR #18, Section 7D), synced with GitHub.
+- `chore/rebrand-northflint`: renames the project from AETHER X to
+  NORTHFLINT (branding only, section 1a). PR open into `main`, not merged.
+- The GitHub repository is still `YashGandhi07/AETHER-X`; renaming it to
+  `YashGandhi07/NORTHFLINT` needs the owner's separate approval.
+
+## 1a. Name and compatibility
+
+The product is NORTHFLINT: a cross-platform computing and GPU performance
+platform. What people see uses the new name (dashboard, browser titles, API
+title, CLI messages, docs). Internal identifiers keep the old name on
+purpose, because stored data, clients and CI depend on them: Python
+packages (`aether_api`, `aether_agent`, ...), the C++ namespace and binaries
+(`aether::`, `aether_*`), `AETHER_*` environment variables, the
+`X-AETHER-Local-Token` header, `~/.aether-x/local-api-token`, the agent's
+credential folders (`AETHER X Agent`, `aether-x-agent`), the DPAPI entropy,
+the device-id key, the health `service` value `aether-x-api`, the database
+names and role (`aether_x_*`), and the default CA subject. Renaming any of
+these needs a migration; `backend/tests/test_rebrand_compatibility.py`
+pins them.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -28,6 +45,8 @@ milestones only. Last updated: 2026-12-01.
 | #13 | Section 7B: secure transport foundation, loopback only (merge `4d9b3e0`) | 2026-12-01 |
 | #15 | Handoff update after PR #13 (merge `865595f`) | 2026-12-01 |
 | #16 | Section 7C: LAN readiness, prepared and not enabled (merge `bcab87a`) | 2026-12-01 |
+| #17 | Handoff and `.env.example` cleanup after PR #16 (merge `cf1a291`) | 2026-12-01 |
+| #18 | Section 7D: network security hardening (merge `635c977`) | 2026-12-01 |
 
 PR #2 (README environment docs) was closed without merging.
 
@@ -104,7 +123,7 @@ passed, 5 skipped; Windows agent 29 passed; frontend 74 unit and 25
 browser tests. LAN access stays disabled; real RTX 4060 Ti, Windows
 pairing and shutdown checks remain pending (section 7, items 1-2).
 
-## 5a. Section 7D, network hardening (PR open)
+## 5a. Section 7D, network hardening (merged, PR #18)
 
 - `3582e17` local operator token. Command-line writes (benchmark run,
   telemetry recording and resume) need `X-AETHER-Local-Token` from an
@@ -133,7 +152,10 @@ pairing and shutdown checks remain pending (section 7, items 1-2).
   Mutation 48/48 (7 new). C++ 4/4. The review then added 41 backend test
   cases (`test_local_token.py`, 55 passed) and a frontend assertion
   (lint, types, 74/74 unit, build). Tests never wrote a real token file.
-  CI results are recorded in the PR.
+- Merged with a normal merge commit after CI passed on the final head
+  `dadef13` (run 46795042709): macOS 943 passed, 4 skipped; Linux 942
+  passed, 5 skipped; Windows agent 29 passed; frontend 74 unit and 25
+  browser tests.
 
 ## 6. Known security and hardware-safety limitations
 
@@ -173,8 +195,8 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-Owner review of Section 7D (`feature/network-hardening`). No later section
-is approved. Outstanding, none done yet:
+Owner review of the NORTHFLINT rebrand PR, then the GitHub repository
+rename (owner approval needed). No later section is approved. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).

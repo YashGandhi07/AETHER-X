@@ -1,6 +1,6 @@
 # Accounts, devices and actions: design, threat model and recovery
 
-Section 5 of AETHER X: owner authentication (5.1), device pairing (5.2) and the
+Section 5 of NORTHFLINT: owner authentication (5.1), device pairing (5.2) and the
 authorized action framework (5.3). Everything here runs on `127.0.0.1` only.
 
 ## Set up the owner account
@@ -257,7 +257,7 @@ with 400, so a limited client cannot reset its identity (tested).
 3. CORS origins and dashboard access for a real HTTPS host, if the owner
    dashboard is ever served beyond loopback (not planned in 7C).
 4. A real test across the LAN with the Windows PC.
-5. Any firewall or router change stays the owner's explicit act; AETHER X
+5. Any firewall or router change stays the owner's explicit act; NORTHFLINT
    makes none.
 
 ## 7D Network hardening (before any LAN step)
