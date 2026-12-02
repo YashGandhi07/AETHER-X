@@ -5,8 +5,9 @@ milestones only. Last updated: 2026-12-01.
 
 ## 1. Git state
 
-- `main` at `bcab87a` (merge of PR #16, Section 7C), synced with GitHub.
-  Later handoff-only updates are merged on top. No open feature PRs.
+- `main` at `cf1a291` (PR #17, handoff after the PR #16 merge), synced with GitHub.
+- `feature/network-hardening` (Section 7D): local commits, not pushed. Push
+  and PR need the owner's approval.
 
 ## 2. Merged milestones (all into `main`)
 
@@ -103,15 +104,42 @@ passed, 5 skipped; Windows agent 29 passed; frontend 74 unit and 25
 browser tests. LAN access stays disabled; real RTX 4060 Ti, Windows
 pairing and shutdown checks remain pending (section 7, items 1-2).
 
+## 5a. Section 7D, network hardening (local branch)
+
+- `3582e17` local operator token. Command-line writes (benchmark run,
+  telemetry recording and resume) need `X-AETHER-Local-Token` from an
+  owner-only file (`~/.aether-x/local-api-token`, created at startup). An
+  unsafe file stops startup. Reads stay open on loopback; only the emergency
+  stop is exempt. This closes a gap: other accounts on the same computer
+  could start benchmarks over loopback.
+- `29b4834` rate limits count an IPv6 /64 as one client, so rotating
+  addresses no longer resets per-client limits. Still socket address only.
+- `7489bce` CA key encrypted with a passphrase (12+ characters, terminal or
+  `AETHER_PKI_PASSPHRASE`). Wrong or empty passphrases, damaged, unreadable
+  or pre-7D unencrypted keys, and mismatched CA certificates are refused
+  before anything is written. Also tests that interrupted and untrusted TLS
+  connections leave the HTTPS server serving.
+- Docs: SECURITY.md 7D section, trust-boundary table and limitations;
+  backend README token usage.
+- Local results (macOS, 2026-12-01): Python 902 passed, 4 skipped (Win32
+  only), 0 failed (858 before 7D, plus 44 new tests). Mutation 48/48 (7 new).
+  C++ 4/4. Frontend code unchanged. No CI run yet. Tests never wrote a real
+  token file (`~/.aether-x` does not exist).
+
 ## 6. Known security and hardware-safety limitations
 
 From `backend/SECURITY.md` ("Remaining threats and limitations"):
 - Loopback only. HTTPS, HSTS and Secure cookies work on a loopback TLS
-  listener, but LAN listening is off. Before enabling it, review
-  per-client rate-limit keys (NAT) and the local CLI exemption.
-- The PKI tool stores the CA and server keys unencrypted (0600, 0700
-  folder): not production-grade. Keep the CA folder offline. Revocation
-  means a new CA and pairing every device again.
+  listener, but LAN listening is off (steps in SECURITY.md 7C).
+- PKI: the CA key is passphrase-encrypted (7D), but there is no hardware key,
+  CRL or OCSP, and the server key is unencrypted (0600). Revocation means a
+  new CA and pairing every device again. A weak passphrase can be brute-forced
+  offline if `ca.key` is stolen.
+- Rate limits key on the socket address (IPv6 per /64). Devices behind one
+  NAT address share a limit, and the global limits can block legitimate
+  sign-in or pairing for their window.
+- Any local account can trigger the emergency stop (deliberate); everything
+  else a command-line client changes needs the local operator token.
 - A script on an allowed dashboard origin (`127.0.0.1:3000`) can read, though
   not change, what the dashboard reads. Sessions work only from `127.0.0.1:3000`.
 - The global sign-in limit (50 failures / 15 min) can lock out the owner.
@@ -135,7 +163,8 @@ Standing project rules (from the user):
 
 ## 7. Next approved engineering step
 
-None. Section 7D is not approved. Outstanding, none done yet:
+Owner review of Section 7D (`feature/network-hardening`). No later section
+is approved. Outstanding, none done yet:
 1. RTX 4060 Ti `probe` on the real Windows PC, compared with `nvidia-smi`.
 2. Windows pairing and console-close/log-off/shutdown testing.
 3. Secure LAN connectivity and TLS certificate provisioning (SECURITY.md 7B).

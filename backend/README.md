@@ -54,6 +54,7 @@ the hardware and build metadata of the machine that ran it.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/benchmarks/run \
+     -H "X-AETHER-Local-Token: $(cat ~/.aether-x/local-api-token)" \
      -H 'Content-Type: application/json' \
      -d '{"workload": "vector_add_parallel", "size": 1048576, "threads": 4, "warmup_runs": 3, "measured_runs": 15}'
 ```
@@ -80,8 +81,8 @@ Response (`200`): `status: "succeeded"`, `run_id`, `generated_at_utc`, `time_uni
   emergency stop and resume) are refused from browsers even from an allowed
   origin (`403 browser_write_not_allowed`): a body-less POST needs no CORS
   preflight, so the origin list alone would not stop a page on that origin.
-  Use curl or another non-browser client. There is no authentication yet, so do not expose
-  the server beyond `127.0.0.1`. `AETHER_ENABLE_BENCHMARKS=0` disables the
+  Use curl or another non-browser client with the local operator token
+  (`X-AETHER-Local-Token`, see [Local operator token](#local-operator-token)). `AETHER_ENABLE_BENCHMARKS=0` disables the
   endpoint (`403 benchmarks_disabled`).
 * **Strict input.** Unknown fields, strings/floats/booleans where integers are
   expected, and non-JSON bodies are rejected with `422 validation_error`. The
@@ -167,6 +168,7 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `engine_not_built` | 503 | an engine executable in `cpp/build` is missing |
 | `engine_timeout` | 504 | the engine exceeded its timeout |
 | `local_only` / `origin_not_allowed` / `browser_write_not_allowed` / `benchmarks_disabled` | 403 | benchmark endpoint access refused |
+| `local_token_required` | 403 | a command-line write without the local operator token |
 | `benchmark_busy` | 429 | another benchmark is running (`Retry-After: 5`) |
 | `engine_failed` / `engine_bad_output` | 502 | non-zero exit / invalid JSON from the engine |
 | `not_found` / `method_not_allowed` / `validation_error` | 404 / 405 / 422 | client errors |
@@ -194,8 +196,21 @@ Errors always use one shape, with the request id also sent in the `X-Request-ID`
 | `AETHER_TELEMETRY_INTERVAL_S` | `2` | seconds between streamed telemetry readings, [1, 60]; readings older than twice this are reported as stale |
 | `AETHER_TELEMETRY_STREAM_MAX_CLIENTS` | `4` | telemetry streams open at once, [1, 16] |
 
-Invalid values stop the service at startup. CORS allows only `GET`, without
-credentials, because the API has no authentication yet.
+Invalid values stop the service at startup. CORS allows `GET` and `POST`
+with credentials from the listed origins only; browser writes also need the
+owner session's CSRF token.
+
+### Local operator token
+
+Loopback alone does not identify the owner: other accounts on this computer
+can reach `127.0.0.1` too. So every write from a command-line client
+(running a benchmark, recording or resuming telemetry) must send the token
+from `~/.aether-x/local-api-token` (`AETHER_LOCAL_TOKEN_FILE`; empty
+refuses all such writes) in the `X-AETHER-Local-Token` header. Otherwise it
+gets `403 local_token_required`. The server creates the file (0600, in a
+0700 folder) at startup and will not start if the file or folder can be
+read or changed by other users. Reads need no token. Neither does the
+emergency stop, so stopping never depends on credentials.
 
 Logs are JSON lines on stderr (`aether.api.access` has one entry per request
 with `request_id`, `method`, `path` (no query string), `status` and
@@ -240,7 +255,7 @@ a certificate for `127.0.0.1`, serve on loopback and pair against it:
 
 ```bash
 cd backend
-.venv/bin/python -m tools.pki create-ca ~/aether-pki
+.venv/bin/python -m tools.pki create-ca ~/aether-pki          # asks for a CA passphrase (12+ characters)
 .venv/bin/python -m tools.pki issue-server ~/aether-pki --ip 127.0.0.1
 .venv/bin/python -m aether_api.serve --port 8443 --tls-cert ~/aether-pki/server.crt --tls-key ~/aether-pki/server.key
 .venv/bin/python -m aether_agent --server https://127.0.0.1:8443 --tls-ca-file ~/aether-pki/ca.crt pair
@@ -547,7 +562,8 @@ data: {"collected_at_utc":"2026-11-30T02:58:18.215717Z","device":{...},"cpu":{..
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/telemetry/stop     # stop all telemetry sampling
-curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume   # allow it again
+curl -X POST http://127.0.0.1:8000/api/v1/telemetry/resume \
+     -H "X-AETHER-Local-Token: $(cat ~/.aether-x/local-api-token)"   # allow it again
 ```
 
 `stop` takes effect immediately and never waits for a reading to finish:
@@ -585,8 +601,9 @@ machine.
 
 Limitations: a recording (`POST /samples`) has no per-reading timeout, so a
 hung OS call would hold that request's worker thread (still one at a time);
-the stop state is not persisted; there is no authentication, so all of this
-relies on the server listening on `127.0.0.1` only.
+the stop state is not persisted (a restarted server starts unstopped). The
+stop is deliberately open to every local client; resuming needs the local
+operator token or the owner's session.
 
 ### Telemetry retention policy
 

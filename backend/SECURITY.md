@@ -28,13 +28,14 @@ must not contain the username and must not be trivially repetitive.
 | A web page on another origin | refused (`403 origin_not_allowed`) | nothing |
 | A browser on the dashboard origin, signed out | `Origin` header, no session | read the existing telemetry, benchmark and system endpoints |
 | The signed-in owner (browser) | HttpOnly session cookie + `X-CSRF-Token` on writes | everything below, plus the emergency stop and resume |
-| A local command-line client (no `Origin`) | loopback address | the existing local endpoints (benchmarks, telemetry stop/resume/recording) as before; **not** accounts, devices or actions without a session |
+| A local command-line client (no `Origin`) | loopback address; writes also need `X-AETHER-Local-Token` (7D) | read the local endpoints and use the emergency stop; with the token, run benchmarks and record or resume telemetry; **not** accounts, devices or actions without a session |
 | A paired device's agent | `Authorization: Bearer aetherdev_…` | report in (heartbeat), take approved actions for itself, report their outcome |
 | A device that is pending or revoked | credential refused | nothing |
 
-Why local command-line clients keep their access to the existing endpoints: a
-process running as the user on this machine already has the user's power over
-it, and the emergency stop must never depend on being able to sign in.
+Why local command-line writes need a token but no sign-in: a process running
+as the owner can already read the owner-only token file, while other
+accounts on the same computer can reach 127.0.0.1 but cannot. The emergency
+stop needs neither, so stopping never depends on credentials.
 
 ## 5.1 Authentication
 
@@ -259,19 +260,56 @@ with 400, so a limited client cannot reset its identity (tested).
 5. Any firewall or router change stays the owner's explicit act; AETHER X
    makes none.
 
+## 7D Network hardening (before any LAN step)
+
+**Local operator token** (`aether_api/local_token.py`). Loopback does not
+identify the owner, since every account on the computer can reach
+127.0.0.1. Command-line writes (benchmark runs, telemetry recording and
+resume) therefore need the token from an owner-only file
+(`X-AETHER-Local-Token`). The server creates the file at startup and will
+not start if the file is readable by others, sits in a folder others can
+write to, belongs to another user or is a link. Reads stay open on loopback.
+The emergency stop is the only exemption (`TOKEN_EXEMPT`, tested against
+the route table), because stopping must never depend on credentials.
+Browsers keep using the owner session and CSRF token. Remote clients get
+`local_only` whatever token they send.
+
+**Rate-limit identity** (`network.rate_limit_key`). Sign-in, step-up and
+pairing limits key on the socket address, never a forwarding header (these
+are refused outright). An IPv6 client counts as its /64, because a host can
+rotate through its /64 freely. IPv4-mapped addresses count as the IPv4
+client. Limits stay in PostgreSQL and survive restarts.
+
+**CA key encryption** (`tools/pki.py`). The CA key is PKCS#8 encrypted with
+a passphrase of 12+ characters, asked at the terminal (or
+`AETHER_PKI_PASSPHRASE` for scripted use). Issuing refuses a wrong or empty
+passphrase, a damaged or unreadable key, an unencrypted pre-7D key and a CA
+certificate that does not match the key, all before writing anything.
+Rotation with a wrong passphrase leaves the current certificate in place.
+
+Mutation testing covers the token check, its exemption list, the token
+file's permission check, the /64 grouping, CA key encryption, the CA
+certificate match and the passphrase length.
+
 ## Remaining threats and limitations
 
 * **Not for remote use yet.** Everything listens on loopback only, and the
   app refuses non-loopback clients even if bound elsewhere. TLS works on
   loopback (7B) and a LAN listener can be validated (7C), but the steps
   under "Still required before any LAN exposure" are not done.
-* **The PKI tool is not production-grade.** `tools/pki.py` stores the CA
-  key and server key unencrypted, protected only by file permissions (0600
-  in a 0700 folder). Anyone who can read them as you can issue certificates
-  that every paired agent trusts. Keep the CA folder offline or on removable
-  storage, never on a synced or shared drive. There is no passphrase,
-  hardware-backed key, CRL or OCSP; the only revocation is a new CA and
-  pairing every device again.
+* **The PKI tool is a single-owner tool, not production PKI.** Since 7D the
+  CA key is encrypted with the owner's passphrase. A weak passphrase plus a
+  stolen `ca.key` can still be brute-forced offline. The server key stays
+  unencrypted (0600), because the server loads it unattended; it is
+  short-lived and replaceable. There is no hardware-backed key, CRL or OCSP.
+  The only revocation is a new CA and pairing every device again. Keep the
+  CA folder offline or on removable storage, never on a synced drive.
+* **Rate limits under NAT.** Limits key on the socket address (an IPv6
+  /64 counts as one client). Devices sharing one address share its limit,
+  so one guessing device can also block its neighbours for the window. The
+  global limit caps all addresses together and can block legitimate
+  pairing or sign-in for its window. Both are tested trade-offs, not
+  bypasses.
 * **Reads from the dashboard origin.** A script served on an allowed origin
   while you are signed in can still READ what the dashboard reads (device
   and action lists), though it can no longer change anything. Do not run
@@ -279,9 +317,13 @@ with 400, so a limited client cannot reset its identity (tested).
   Sessions only work from `127.0.0.1:3000`: from `localhost:3000` the API's
   `127.0.0.1` cookie is cross-site and is not sent.
 * **A global limit can lock you out**: 50 wrong passwords from anywhere in 15
-  minutes also block you for the rest of that window (see Recovery).
+  minutes also block you for the rest of that window (see Recovery). Since
+  sign-in is loopback-only, only processes on this computer can do that.
+* **Any local account can trigger the emergency stop.** This is deliberate.
+  It can stop telemetry, but not resume it or start work.
 * **Local processes and the database are inside the boundary.** Anyone who
-  can run commands as you, or connect to PostgreSQL as `aether_x_app`, can
+  can run commands as you can read the local operator token. Anyone who can
+  run commands as you, or connect to PostgreSQL as `aether_x_app`, can
   reset the password (`manage reset-password`) or change rows. The audit
   trigger stops UPDATE/DELETE through normal statements, but the table owner
   could drop it.
